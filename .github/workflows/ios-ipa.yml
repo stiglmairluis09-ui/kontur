@@ -1,0 +1,51 @@
+# Builds an unsigned Kontur.ipa on GitHub's Macs. A sideloading tool signs it with your own Apple ID.
+# Runs after every upload to the main branch, or by hand in the Actions tab.
+# The file is then under Releases: https://github.com/<you>/<repository>/releases/download/ipa/Kontur.ipa
+name: iOS app for sideloading
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore: ['**.md']
+permissions:
+  contents: write # only to attach the file to a release
+concurrency:
+  group: ipa
+  cancel-in-progress: true
+jobs:
+  ipa:
+    runs-on: macos-26 # Expo SDK 58 needs Xcode 26.4 or newer
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      - name: Install packages
+        run: npm ci && npm ci --prefix mobile
+      - name: Build the interface
+        run: npm run ui --prefix mobile
+      - name: Create the Xcode project
+        working-directory: mobile
+        run: npx expo prebuild --platform ios --no-install && cd ios && pod install
+        env: { CI: '1' }
+      - name: Compile
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace Kontur.xcworkspace -scheme Kontur -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee "$RUNNER_TEMP/build.log" | grep -E '^(\*\*|error|.*error:)' || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Pack
+        run: |
+          cd "$RUNNER_TEMP" && mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Kontur.app Payload/
+          test -f Payload/Kontur.app/main.jsbundle
+          zip -qry Kontur.ipa Payload && ls -lh Kontur.ipa
+      - uses: actions/upload-artifact@v7
+        with: { name: Kontur-ipa, path: '${{ runner.temp }}/Kontur.ipa', if-no-files-found: error, retention-days: 14 }
+      - name: Offer as download
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release upload ipa "$RUNNER_TEMP/Kontur.ipa" --clobber --repo "$GITHUB_REPOSITORY" || gh release create ipa "$RUNNER_TEMP/Kontur.ipa" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kontur for iPhone" --notes "Unsigned app for Sideloadly, AltStore or SideStore. Apple Health needs an install through Xcode, Google Health works."
+          echo "[Download Kontur.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/ipa/Kontur.ipa)" >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: build-log, path: '${{ runner.temp }}/build.log', if-no-files-found: ignore }

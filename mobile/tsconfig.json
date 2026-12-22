@@ -1,0 +1,26 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": false,
+    "paths": {
+      "@core": [
+        "../core/index.ts"
+      ],
+      "@core/*": [
+        "../core/*"
+      ]
+    },
+    "moduleSuffixes": [
+      ".ios",
+      ".native",
+      ""
+    ]
+  },
+  "include": [
+    "index.ts",
+    "src",
+    "html.d.ts"
+  ]
+}

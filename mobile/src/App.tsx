@@ -1,0 +1,83 @@
+/**
+ * Native shell for Android and iPhone: owns the health data, storage, sync and haptics, and hosts the Kontur UI.
+ * The UI is a single local file. It can load nothing from the network. Map tiles come through this shell, if you switched streets on.
+ */
+import { Asset } from 'expo-asset'
+import { File, Paths } from 'expo-file-system'
+import * as Haptics from 'expo-haptics'
+import * as Sharing from 'expo-sharing'
+import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { WebView, type WebViewMessageEvent } from 'react-native-webview'
+import type { Envelope, Event, Reply } from '@core'
+import ui from '../assets/app.html'
+import { scheduleBackgroundSync } from './background'
+import type { Backend } from './backend'
+import * as impl from './health'
+import * as journal from './journal'
+import * as tiles from './tiles'
+
+const health: Backend = impl
+
+void SplashScreen.preventAutoHideAsync()
+
+async function share() {
+  const f = new File(Paths.cache, 'kontur-export.json')
+  if (f.exists) f.delete()
+  await f.write(await health.exportAll(await journal.all()))
+  try { await Sharing.shareAsync(f.uri, { mimeType: 'application/json', dialogTitle: 'Export my data' }) } finally { if (f.exists) f.delete() }
+}
+async function answer(m: Envelope, route: (r: string) => void): Promise<unknown> {
+  switch (m.type) {
+    case 'hello': return health.status()
+    case 'facts': return health.facts()
+    case 'records': return health.records(m.date)
+    case 'sync': await health.resume(); return void (await health.sync())
+    case 'permissions': return health.askFor(m.types)
+    case 'openHealthApp': return health.openSettings()
+    case 'googleSignIn': if (!health.googleSignIn) throw new Error('On Android, Google Health data arrives through Health Connect.'); return health.googleSignIn(m.clientId)
+    case 'googleSignOut': return health.googleSignOut?.()
+    case 'setMaxHr': return health.setMaxHr(m.maxHr)
+    case 'export': return share()
+    case 'wipe': await journal.wipe(); tiles.wipe(); return health.wipe()
+    case 'track': return health.track(m.date, m.session, m.ask)
+    case 'journal': return journal.all()
+    case 'saveJournal': return journal.save(m.day)
+    case 'tile': return tiles.tile(m.z, m.x, m.y)
+    case 'route': return route(m.route)
+    case 'haptic': return void (m.style === 'success' ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success) : m.style === 'soft' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync())
+  }
+}
+
+function Shell() {
+  const web = useRef<WebView<object>>(null), route = useRef('home'), inset = useSafeAreaInsets(), [uri, setUri] = useState<string | null>(null), [error, setError] = useState<string | null>(null)
+  const send = useCallback((m: Reply | Event) => { web.current?.injectJavaScript(`window.KonturReceive&&window.KonturReceive(${JSON.stringify(m)});true;`) }, [])
+
+  useEffect(() => { Asset.fromModule(ui).downloadAsync().then(a => setUri(a.localUri), e => setError(String(e?.message ?? e))) }, [])
+  useEffect(() => health.onChange(async w => { try { send({ event: w, data: await health.status() }) } catch { /* the next event carries the state */ } }), [send])
+  useEffect(() => {
+    void health.sync(); void scheduleBackgroundSync().catch(() => {})
+    const s = AppState.addEventListener('change', v => { if (v === 'active') void health.sync() }), t = setInterval(() => { if (AppState.currentState === 'active') void health.sync() }, 5 * 60_000)
+    const b = BackHandler.addEventListener('hardwareBackPress', () => { if (route.current === 'home') return false; web.current?.injectJavaScript('history.back();true;'); return true })
+    return () => { s.remove(); b.remove(); clearInterval(t) }
+  }, [])
+
+  const onMessage = async (e: WebViewMessageEvent) => {
+    let m: Envelope
+    try { m = JSON.parse(e.nativeEvent.data) } catch { return }
+    try { send({ id: m.id, ok: true, data: (await answer(m, r => { route.current = r })) ?? null }) } catch (x) { send({ id: m.id, ok: false, error: x instanceof Error ? x.message : String(x) }) }
+  }
+  if (error) return <View style={s.center}><Text style={s.text}>Kontur could not start: {error}</Text></View>
+  if (!uri) return <View style={s.fill} />
+  return <WebView<object> ref={web} source={{ uri }} style={s.fill} containerStyle={s.fill} originWhitelist={['file://*']} allowFileAccess domStorageEnabled javaScriptEnabled
+    injectedJavaScriptBeforeContentLoaded={`window.KonturHost={platform:'${Platform.OS}'};document.documentElement.style.setProperty('--sat','${inset.top}px');document.documentElement.style.setProperty('--sab','${inset.bottom}px');true;`}
+    onMessage={onMessage} onLoadEnd={() => void SplashScreen.hideAsync()} overScrollMode="never" setBuiltInZoomControls={false} textZoom={100}
+    allowsBackForwardNavigationGestures contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf('/') + 1)} allowsLinkPreview={false} dataDetectorTypes="none" decelerationRate="normal" webviewDebuggingEnabled={__DEV__}
+    onShouldStartLoadWithRequest={r => { if (r.url.startsWith('file:') && r.url.split('#')[0].endsWith(uri.slice(uri.lastIndexOf('/')))) return true; if (/^https:/.test(r.url)) void Linking.openURL(r.url); return false }}
+    onRenderProcessGone={() => web.current?.reload()} onContentProcessDidTerminate={() => web.current?.reload()} />
+}
+export default function App() { return <SafeAreaProvider style={s.fill}><StatusBar style="light" /><Shell /></SafeAreaProvider> }
+const s = StyleSheet.create({ fill: { flex: 1, backgroundColor: '#000' }, center: { flex: 1, backgroundColor: '#000', justifyContent: 'center', padding: 28 }, text: { color: '#EFF1FA', fontSize: 16 } })

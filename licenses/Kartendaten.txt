@@ -1,0 +1,14 @@
+Kartendaten in web/src/sample/map.json
+--------------------------------------
+© OpenStreetMap contributors. Die Daten stehen unter der Open Data Commons Open Database License 1.0 (ODbL).
+Quelle: Auszug "north-bayreuth.osm.gz" aus dem Testdatenbestand von GraphHopper, für Kontur vereinfacht und auf ein Raster umgerechnet.
+Lizenz: https://opendatacommons.org/licenses/odbl/1-0/
+Nachweis: https://www.openstreetmap.org/copyright
+
+map.json ist eine aus OpenStreetMap abgeleitete Datenbank und steht unter derselben Lizenz.
+Die Strecken der Beispieldaten folgen echten Wegen, die Läufe, Zeiten und Höhen sind erfunden.
+
+Straßen in der Handy-App
+------------------------
+Kartenkacheln von https://openfreemap.org, Schema © OpenMapTiles (https://openmaptiles.org), Daten © OpenStreetMap contributors (ODbL).
+Die App lädt sie nur, wenn "Show streets" eingeschaltet ist, und nennt die Quellen auf der Karte.

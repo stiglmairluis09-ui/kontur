@@ -1,0 +1,124 @@
+/** Runs the real sign-in, client, sync and source switch against a fake Google and a fake Apple Health. */
+import { createHash } from 'node:crypto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const keys = vi.hoisted(() => new Map<string, string>())
+const g = vi.hoisted(() => ({ reqs: [] as { path: string; q: URLSearchParams; body: any }[], auth: null as URLSearchParams | null, scopes: [] as string[], user: 'u1', good: 'a1', n: 1, dead: false, off: false, limit: 0, deny: '' as string, disabled: false, hang: false, answer: null as null | ((u: URL) => string), points: {} as Record<string, any[]>, roll: {} as Record<string, any[]>, revoked: [] as string[], entitled: true, tcx: {} as Record<string, string | number> }))
+vi.mock('react-native', () => ({ Linking: { openURL: async () => {}, openSettings: async () => {} }, Platform: { OS: 'ios' } }))
+vi.mock('expo-secure-store', () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (k: string) => keys.get(k) ?? null, setItemAsync: async (k: string, v: string) => { keys.set(k, v) } }))
+vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, CryptoEncoding: { BASE64: 'base64' }, getRandomBytesAsync: async (n: number) => crypto.getRandomValues(new Uint8Array(n)), digestStringAsync: async (_: string, s: string) => createHash('sha256').update(s).digest('base64') }))
+vi.mock('expo-web-browser', () => ({ openAuthSessionAsync: async (url: string, back: string) => { const u = new URL(url); g.auth = u.searchParams; const a = g.answer ? g.answer(u) : `${back}?state=${u.searchParams.get('state')}&code=4%2F0Ab&scope=x`; return a ? { type: 'success', url: a } : { type: 'cancel' } } }))
+vi.mock('@kingstinct/react-native-healthkit', () => ({ AuthorizationRequestStatus: { unnecessary: 2 }, UpdateFrequency: { hourly: 2 }, isHealthDataAvailable: () => true, isObjectTypeAvailable: () => true, isProtectedDataAvailable: () => true, getRequestStatusForAuthorization: async () => 2, requestAuthorization: async () => { if (!g.entitled) throw new Error('Missing com.apple.developer.healthkit entitlement.') }, queryCategorySamples: async () => [], queryQuantitySamples: async () => [], queryWorkoutSamples: async () => [], queryStatisticsCollectionForQuantity: async () => [], subscribeToChanges: () => ({ remove: () => true }), configureBackgroundTypes: async () => true, clearBackgroundTypes: async () => true }))
+vi.mock('../mobile/src/db', () => import('./stubs/memdb'))
+const json = (o: unknown, status = 200, h = {}) => new Response(JSON.stringify(o), { status, headers: h })
+vi.stubGlobal('fetch', async (url: string, o: any = {}) => {
+  if (g.off) throw new TypeError('Network request failed')
+  const u = new URL(url)
+  if (u.host === 'oauth2.googleapis.com') {
+    const b = new URLSearchParams(o.body)
+    if (u.pathname === '/revoke') { g.revoked.push(b.get('token')!); return json({}) }
+    expect(b.has('client_secret')).toBe(false)
+    if (b.get('grant_type') === 'authorization_code') { expect(createHash('sha256').update(b.get('code_verifier')!).digest('base64url')).toBe(g.auth!.get('code_challenge')); expect(b.get('code')).toBe('4/0Ab'); g.dead = false }
+    if (g.dead) return json({ error: 'invalid_grant' }, 400)
+    g.good = `a${++g.n}`; return json({ access_token: g.good, expires_in: 3599, scope: g.scopes.join(' '), ...(b.get('grant_type') === 'authorization_code' ? { refresh_token: `r${g.n}` } : {}) })
+  }
+  expect(u.host).toBe('health.googleapis.com')
+  if (g.hang) return new Promise((_, no) => o.signal.addEventListener('abort', () => no(new DOMException('Aborted', 'AbortError'))))
+  const path = u.pathname.replace('/v4/users/me/', ''), body = o.body && JSON.parse(o.body), type = path.split('/')[1]; g.reqs.push({ path, q: u.searchParams, body })
+  if (o.headers.Authorization !== `Bearer ${g.good}`) return json({ error: { message: 'expired' } }, 401)
+  if (g.disabled) return json({ error: { message: 'Google Health API has not been used in project 1 before or it is disabled.' } }, 403)
+  if (path === 'identity') return json({ healthUserId: g.user })
+  if (g.deny && new RegExp(g.deny).test(type)) return json({ error: { message: 'not for this account' } }, 403)
+  if (g.limit > 0) { g.limit--; return json({ error: { message: 'slow down' } }, 429, { 'retry-after': '0.001' }) }
+  if (path.endsWith(':exportExerciseTcx')) { expect(u.searchParams.get('alt')).toBe('media'); const x = g.tcx[path.split('/')[3].split(':')[0]]; return typeof x === 'string' ? new Response(x) : json({ error: { message: 'no file' } }, x ?? 404) }
+  const page = (all: any[], size: number, token: string | null | undefined) => { const i = Number(token ?? 0); return { items: all.slice(i, i + size), next: i + size < all.length ? String(i + size) : undefined } }
+  if (path.endsWith(':rollUp')) {
+    const a = Date.parse(body.range.startTime), b = Date.parse(body.range.endTime); expect(b - a).toBeLessThanOrEqual((['heart-rate', 'total-calories'].includes(type) ? 14 : 90) * 86_400_000)
+    const p = page((g.roll[type] ?? []).filter(x => Date.parse(x.startTime) >= a && Date.parse(x.startTime) < b), 2, body.pageToken); return json({ rollupDataPoints: p.items, nextPageToken: p.next })
+  }
+  const f = /^([a-z_]+)\.([a-z_.]+) >= "([^"]+)" AND \1\.\2 < "([^"]+)"$/.exec(u.searchParams.get('filter')!)!; expect(f[1]).toBe(type.replace(/-/g, '_'))
+  const p = page((g.points[type] ?? []).filter(x => { const v = x._t as string; return f[2] === 'date' || f[2].includes('civil') ? v.slice(0, 10) >= f[3] && v.slice(0, 10) < f[4] : Date.parse(v) >= Date.parse(f[3]) && Date.parse(v) < Date.parse(f[4]) }), 25, u.searchParams.get('pageToken')); return json({ dataPoints: p.items, ...(p.next ? { nextPageToken: p.next } : {}) })
+})
+import { addDays, dateKey, dayStartOf } from '../core/index'
+import { cancel } from '../mobile/src/googleclient'
+import { line, mem, wipe } from './stubs/memdb'
+import { SCOPES } from '../mobile/src/google'
+import * as health from '../mobile/src/health.ios'
+
+const ID = '123-abc.apps.googleusercontent.com', today = dayStartOf(Date.now()), iso = (t: number) => new Date(t).toISOString(), M = 60_000
+const steps = (ago: number, v: number) => ({ startTime: iso(addDays(today, -ago)), endTime: iso(addDays(today, -ago) + 5 * M), steps: { countSum: String(v) } }), got = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago)))
+const rhr = (ago: number, v: number) => { const d = new Date(addDays(today, -ago)); return { _t: dateKey(+d), dailyRestingHeartRate: { date: { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() }, beatsPerMinute: String(v) } } }
+const login = async () => { await health.googleSignIn(` ${ID} `); await health.sync() }
+beforeEach(async () => {
+  if (mem.kv.get('backend') === 'google') await health.googleSignOut(); await health.sync()
+  await wipe(); Object.assign(g, { reqs: [], scopes: Object.values(SCOPES), user: 'u1', dead: false, off: false, limit: 0, deny: '', disabled: false, hang: false, answer: null, points: {}, roll: {}, revoked: [], entitled: true, tcx: {} })
+})
+
+describe('Google Health on iPhone', () => {
+  it('signs in without a secret and imports a year', async () => {
+    g.roll.steps = Array.from({ length: 365 }, (_, i) => steps(i, 1000 + i)); g.points['daily-resting-heart-rate'] = Array.from({ length: 300 }, (_, i) => rhr(i, 50 + (i % 5))); await login()
+    expect(g.auth!.get('redirect_uri')).toBe('com.googleusercontent.apps.123-abc:/oauth2redirect'); expect(g.auth!.get('client_id')).toBe(ID)
+    expect([got(0).steps, got(100).steps, got(364).steps]).toEqual([1000, 1100, 1364]); expect(got(299).rhr).toBe(54)
+    const s = await health.status(); expect(s).toMatchObject({ kind: 'google-health', hrv: 'rmssd', error: null, sync: 'idle', google: { clientId: ID, signedIn: true } }); expect(s.types.find(t => t.type === 'Steps')).toMatchObject({ granted: true, source: 'Google Health' }); expect(s.types.find(t => t.type === 'BloodPressure')!.granted).toBe(false)
+    expect(JSON.stringify([...mem.kv])).not.toMatch(/"r\d+"|"a\d+"/)
+  })
+  it('reads only the last days afterwards and corrects them', async () => {
+    g.roll.steps = [steps(0, 10), steps(1, 20)]; await login(); g.reqs = []; g.roll.steps = [steps(0, 15)]; await health.sync(); expect([got(0).steps, got(1).steps]).toEqual([15, null]); expect(g.reqs.length).toBeLessThan(25)
+  })
+  it('shows stored days offline and older nights online', async () => {
+    g.roll.steps = [steps(3, 30), steps(60, 600)]; await login(); g.reqs = []; expect((await health.records(dateKey(addDays(today, -3)))).steps[0].v).toBe(30); expect(g.reqs).toEqual([])
+    expect((await health.records(dateKey(addDays(today, -60)))).steps[0].v).toBe(600)
+    g.off = true; await health.sync(); expect((await health.status()).error).toMatch(/No internet/); expect((await health.facts()).length).toBe(61); await expect(health.records(dateKey(addDays(today, -60)))).rejects.toThrow()
+  })
+  it('renews the access once for all requests and waits when Google asks to', async () => {
+    g.roll.steps = [steps(0, 10)]; await login(); const n = g.n; g.good = 'expired-now'; g.limit = 3; g.roll.steps = [steps(0, 11)]; await health.sync(); expect(got(0).steps).toBe(11); expect(g.n - n).toBeLessThanOrEqual(2); expect((await health.status()).error).toBeNull()
+  })
+  it('asks to sign in again when Google ended the session, and continues without a new import', async () => {
+    g.roll.steps = [steps(200, 10)]; await login(); g.good = 'x'; g.dead = true; await health.sync()
+    expect(await health.status()).toMatchObject({ sync: 'error', error: expect.stringMatching(/Sign in again/), google: { clientId: ID, signedIn: false } }); expect(got(200).steps).toBe(10)
+    g.reqs = []; await login(); expect((await health.status()).error).toBeNull(); expect(got(200).steps).toBe(10); expect(g.reqs.length).toBeLessThan(40)
+  })
+  it('starts empty for another Google account', async () => {
+    g.roll.steps = [steps(5, 10)]; await login(); g.user = 'u2'; g.roll.steps = [steps(2, 7)]; await login(); expect(got(5).steps).toBeNull(); expect((await health.facts()).length).toBe(3)
+  })
+  it('accepts partial consent and refused types', async () => {
+    g.scopes = [SCOPES.activity]; g.deny = '^distance$'; g.roll.steps = [steps(0, 10)]; await login(); const s = await health.status()
+    expect(s.error).toBeNull(); expect(got(0).steps).toBe(10); expect(s.types.find(t => t.type === 'SleepSession')!.granted).toBe(false); expect(g.reqs.some(r => /sleep|heart/.test(r.path))).toBe(false)
+  })
+  it('names the reason when nothing can be read', async () => {
+    g.disabled = true; await login(); expect((await health.status()).error).toMatch(/not enabled in your Google Cloud project/)
+    g.disabled = false; g.deny = '.'; await health.sync(); expect((await health.status()).error).toMatch(/not for this account/)
+  })
+  it('keeps the current source when the sign-in fails', async () => {
+    await expect(health.googleSignIn('abc')).rejects.toThrow(/not a client ID/); g.answer = () => ''; await expect(health.googleSignIn(ID)).rejects.toThrow(/cancelled/)
+    g.answer = u => `${u.searchParams.get('redirect_uri')}?state=other&code=1`; await expect(health.googleSignIn(ID)).rejects.toThrow(/did not belong/)
+    g.answer = u => `${u.searchParams.get('redirect_uri')}?state=${u.searchParams.get('state')}&error=access_denied`; await expect(health.googleSignIn(ID)).rejects.toThrow(/test user/); expect((await health.status()).kind).toBe('apple-health')
+  })
+  it('stops at once when you sign out during the import', async () => {
+    g.hang = true; const p = health.googleSignIn(ID); await new Promise(r => setTimeout(r, 20)); cancel(); await p; await new Promise(r => setTimeout(r, 20)); await health.googleSignOut()
+    expect(g.revoked.length).toBe(1); expect(await health.status()).toMatchObject({ kind: 'apple-health', google: { clientId: ID, signedIn: false } }); expect(mem.facts.size).toBe(0)
+  })
+  it('explains a sideloaded copy and leaves Google Health connected', async () => {
+    g.roll.steps = [steps(0, 10)]; await login(); g.entitled = false; await expect(health.askFor(['Steps'])).rejects.toThrow(/sideloading/); expect((await health.status()).kind).toBe('google-health'); expect(got(0).steps).toBe(10)
+    g.entitled = true; await health.askFor(['Steps']); expect((await health.status()).kind).toBe('apple-health'); expect(g.revoked.length).toBe(1)
+  })
+  it('exports and deletes', async () => {
+    g.roll.steps = [steps(0, 10), steps(40, 70)]; await login(); const j = JSON.parse(await health.exportAll([])); expect(j).toMatchObject({ format: 'kontur-export', hrv: 'rmssd' }); expect(j.days[0].steps[0].v).toBe(70)
+    await health.wipe(); await health.sync(); expect(mem.facts.size).toBe(0); expect((await health.status()).kind).toBe('google-health'); await health.resume(); await health.sync(); expect(got(0).steps).toBe(10)
+  })
+})
+
+describe('Google Health routes', () => {
+  const run = (id: string, ago: number, gps = true) => { const s = addDays(today, -ago) + 7 * 3_600_000; (g.points.exercise ??= []).push({ _t: dateKey(s), dataPointName: `users/42/dataTypes/exercise/dataPoints/${id}`, exercise: { interval: { startTime: iso(s), endTime: iso(s + 30 * M) }, exerciseType: 'RUNNING', activeDuration: '1740.500s', exerciseMetadata: { hasGps: gps }, metricsSummary: { distanceMillimeters: 5_000_000, elevationGainMillimeters: 41_000 } } }); return `<?xml version="1.0"?><TrainingCenterDatabase><Activities><Activity Sport="Running"><Lap><Track>${line(s, 30, 5).map(p => `<Trackpoint><Time>${iso(p.t)}</Time><Position><LatitudeDegrees>${p.lat}</LatitudeDegrees><LongitudeDegrees>${p.lon}</LongitudeDegrees></Position><AltitudeMeters>${p.alt}</AltitudeMeters><HeartRateBpm><Value>150</Value></HeartRateBpm></Trackpoint>`).join('')}</Track></Lap></Activity></Activities></TrainingCenterDatabase>` }
+  const session = (ago: number) => got(ago)?.workouts[0], files = () => g.reqs.filter(r => r.path.endsWith(':exportExerciseTcx')).length
+  it('fetches each route once, also the old ones', async () => {
+    g.tcx.a = run('a', 1); g.tcx.b = run('b', 200); await login(); expect(session(1)).toMatchObject({ route: 'yes', climbM: 41 }); expect(session(1).splits.length).toBe(5); expect(session(200).route).toBe('yes'); expect(files()).toBe(2)
+    expect((await health.track('', 'users/42/dataTypes/exercise/dataPoints/b', false))!.t.length).toBeGreaterThan(200); await health.sync(); expect(files()).toBe(2)
+  })
+  it('asks for the right to read locations and lives without it', async () => {
+    g.scopes = [SCOPES.activity]; g.tcx.a = run('a', 1); await login(); expect(g.auth!.get('scope')).toContain('googlehealth.location.readonly'); expect(files()).toBe(0); expect(session(1)).toMatchObject({ type: 'Run', distanceKm: 5, movingSec: 1741 }); expect(session(1).route).toBeUndefined(); expect((await health.status()).error).toBeNull()
+  })
+  it('skips one broken file and sessions without GPS', async () => {
+    g.tcx.a = run('a', 1); run('b', 2); run('c', 3, false); await login(); expect(session(1).route).toBe('yes'); expect(session(2).route).toBeUndefined(); expect(files()).toBe(2); expect((await health.status()).error).toBeNull()
+  })
+})

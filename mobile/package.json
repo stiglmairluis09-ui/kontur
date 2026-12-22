@@ -1,0 +1,59 @@
+{
+  "name": "kontur-mobile",
+  "private": true,
+  "version": "0.2.0",
+  "main": "index.ts",
+  "scripts": {
+    "ui": "npm --prefix .. run build && node -e \"require('fs').copyFileSync('../dist/index.html','assets/app.html')\"",
+    "android": "npm run ui && expo run:android",
+    "prebuild": "expo prebuild",
+    "apk": "npm run ui && eas build --platform android --profile preview",
+    "typecheck": "tsc --noEmit",
+    "ios": "npm run ui && expo run:ios --device --configuration Release",
+    "ios:simulator": "npm run ui && expo run:ios",
+    "ipa": "npm run ui && eas build --platform ios --profile preview"
+  },
+  "dependencies": {
+    "@kingstinct/react-native-healthkit": "^16.2.0",
+    "expo": "^58.1.4",
+    "expo-asset": "~58.0.21",
+    "expo-background-task": "~58.0.15",
+    "expo-crypto": "~58.0.9",
+    "expo-file-system": "~58.0.18",
+    "expo-haptics": "~58.0.8",
+    "expo-secure-store": "~58.0.4",
+    "expo-sharing": "~58.0.24",
+    "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.19",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "^58.0.7",
+    "expo-task-manager": "~58.0.16",
+    "expo-web-browser": "~58.1.0",
+    "react": "^19.3.0",
+    "react-native": "^0.88.2",
+    "react-native-health-connect": "^5.2.0",
+    "react-native-nitro-modules": "^0.37.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-webview": "^14.0.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "expo-build-properties": "~58.0.12",
+    "typescript": "~5.9"
+  },
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "exclude": [
+          "expo-background-task",
+          "expo-task-manager"
+        ]
+      },
+      "android": {
+        "exclude": [
+          "expo-web-browser"
+        ]
+      }
+    }
+  }
+}
