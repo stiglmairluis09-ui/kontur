@@ -6,9 +6,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'docs/**', 'licenses/**', 'tests/**', '.github/workflows/tests.yml']
 permissions:
   contents: write # only to attach the file to a release
+  actions: read # to see whether one of the Macs delivered
 concurrency:
   group: ipa
   cancel-in-progress: true
@@ -21,6 +22,7 @@ jobs:
       matrix: { os: [macos-26-intel, macos-26] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
+    continue-on-error: true # one Mac is enough, the job below decides
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -28,7 +30,7 @@ jobs:
       - name: Install packages
         run: npm ci && npm ci --prefix mobile
       - name: Build in the Google sign-in
-        # Repository variable, see README. Without it the app asks for the client ID once.
+        # Repository variable, see docs/installation.md. Without it the app asks for the client ID once.
         if: vars.GOOGLE_CLIENT_ID != ''
         env: { ID: '${{ vars.GOOGLE_CLIENT_ID }}' }
         run: |
@@ -61,3 +63,11 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v7
         with: { name: 'build-log-${{ matrix.os }}', path: '${{ runner.temp }}/build.log', if-no-files-found: ignore }
+  result:
+    needs: ipa
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: At least one Mac has built the app
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' | grep '^Kontur-ipa'
