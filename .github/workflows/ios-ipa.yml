@@ -14,7 +14,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ipa:
-    runs-on: macos-26-intel # Expo SDK 58 needs Xcode 26.4 or newer. The arm64 machines (macos-26) are often fully booked.
+    # Expo SDK 58 needs Xcode 26.4 or newer. GitHub's free Macs are often fully booked, so both kinds are
+    # asked. Whichever is free first delivers the file, the other one only replaces it with the same.
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26-intel, macos-26] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +52,7 @@ jobs:
           test -f Payload/Kontur.app/main.jsbundle
           zip -qry Kontur.ipa Payload && ls -lh Kontur.ipa
       - uses: actions/upload-artifact@v7
-        with: { name: Kontur-ipa, path: '${{ runner.temp }}/Kontur.ipa', if-no-files-found: error, retention-days: 14 }
+        with: { name: 'Kontur-ipa-${{ matrix.os }}', path: '${{ runner.temp }}/Kontur.ipa', if-no-files-found: error, retention-days: 14 }
       - name: Offer as download
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
@@ -55,4 +60,4 @@ jobs:
           echo "[Download Kontur.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/ipa/Kontur.ipa)" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@v7
-        with: { name: build-log, path: '${{ runner.temp }}/build.log', if-no-files-found: ignore }
+        with: { name: 'build-log-${{ matrix.os }}', path: '${{ runner.temp }}/build.log', if-no-files-found: ignore }
