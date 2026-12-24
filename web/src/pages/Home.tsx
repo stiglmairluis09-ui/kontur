@@ -1,12 +1,12 @@
 /** Start screen: three rings, what the day asks for, what is in it, the week, and the measurements you chose. */
-import { addDays, dateKey, dayAt, dayMessage, dayReview, dayStartOf, METRICS, nextStep, strainFit, vitalsOf, weekGoals, word, type Day, type DayRecords, type MetricKey, type StressBin, type Vital } from '@core'
+import { addDays, dateKey, dayAt, dayMessage, dayReview, dayStartOf, METRICS, nextStep, strainFit, vitalsOf, vitalTone, weekGoals, word, type Day, type DayRecords, type MetricKey, type StressBin, type Vital } from '@core'
 import { useState, type CSSProperties } from 'react'
 import { Mini, Pair, sevenDays } from '../charts/Stats'
 import { StressRiver } from '../charts/Timeline'
 import { DayBar, Fresh } from '../day'
 import { RingHero } from '../stage/Stage'
 import { date, dur, full, haptic, parts, store, time, useDay, usePlan, useStore } from '../store'
-import { Arrow, C, Chev, gap, Head, IcEdit, IcJournal, IcMoon, IcPlan, IcProfile, Plus, Sheet, SPORT, SportIcon, STRESS, toneOf } from '../ui'
+import { Arrow, C, Chev, gap, Head, IcEdit, IcJournal, IcMoon, IcPlan, IcProfile, Plus, Sheet, SPORT, SportIcon, STRESS, TONE, toneOf } from '../ui'
 import { headline, titleOf } from './Activity'
 import { Notice } from './Connect'
 import { openDay } from './Journal'
@@ -17,7 +17,7 @@ export const SHORT = (k: MetricKey) => (k === 'hrv' ? 'HRV' : k === 'stress' ? '
 const GROWING: MetricKey[] = ['steps', 'activeKcal', 'totalKcal', 'activeMin', 'load', 'strain']
 
 export function Home({ bins, records }: { bins: StressBin[]; records: DayRecords | null | undefined }) {
-  const { days, settings, status } = useStore(), { d, i, today } = useDay(); if (!d) return null
+  const { days, settings, status } = useStore(), { d, i, today, upto } = useDay(); if (!d) return null
   const name = settings.name || (status?.kind === 'demo' ? 'Mika' : '')
   return <>
     <DayBar left={<a className="avatar" href="#more" aria-label="Profile and settings">{name ? name[0].toUpperCase() : <IcProfile />}</a>} right={<Fresh />} />
@@ -30,7 +30,7 @@ export function Home({ bins, records }: { bins: StressBin[]; records: DayRecords
       <MyWeek d={d} />
     </div><div>
       <Dashboard d={d} i={i} today={today} />
-      <section><Head title="Strain and recovery"><a className="more" href="#week">Your week<Chev /></a></Head><Pair p={sevenDays(days, i)} plain /></section>
+      {upto.slice(-7).some(q => q.strain !== null || q.recovery !== null) && <section><Head title="Strain and recovery"><a className="more" href="#week">Your week<Chev /></a></Head><Pair p={sevenDays(days, i)} plain /></section>}
       {d.stress && records && <section><Head title={today ? 'Stress today' : 'Stress that day'}><a className="more" href="#stress">Details<Chev /></a></Head><a className="riverlink" href="#stress" aria-label="Open the stress timeline"><StressRiver bins={bins} r={records} d={d} /></a></section>}
     </div></div>
   </>
@@ -53,13 +53,13 @@ function Outlook({ d, today }: { d: Day; today: boolean }) {
 
 /** Five overnight signals as small scales. The lit part is your usual range. */
 export function Scales({ list }: { list: Vital[] }) {
-  return <svg className="scales" viewBox="0 0 118 44" aria-hidden="true">{list.map((v, i) => { const x = 11 + i * 24, t = v.v !== null && v.range ? Math.min(1.35, Math.max(-0.35, (v.v - v.range[0]) / (v.range[1] - v.range[0] || 1))) : null, out = v.state === 'above' || v.state === 'below'
-    return <g key={v.k}><rect x={x - 2.500} y="0" width="5" height="44" rx="2.500" className="rail" /><rect x={x - 2.500} y="10" width="5" height="24" className="zone" />{t !== null && <circle cx={x} cy={34 - t * 24} r="5.500" style={{ fill: out ? C.alert : C.calm }} />}</g> })}</svg>
+  return <svg className="scales" viewBox="0 0 118 44" aria-hidden="true">{list.map((v, i) => { const x = 11 + i * 24, t = v.v !== null && v.range ? Math.min(1.35, Math.max(-0.35, (v.v - v.range[0]) / (v.range[1] - v.range[0] || 1))) : null, tone = vitalTone(v)
+    return <g key={v.k}><rect x={x - 2.500} y="0" width="5" height="44" rx="2.500" className="rail" /><rect x={x - 2.500} y="10" width="5" height="24" className="zone" />{t !== null && <circle cx={x} cy={34 - t * 24} r="5.500" style={{ fill: tone ? TONE[tone] : C.calm }} />}</g> })}</svg>
 }
 function Monitor({ list }: { list: Vital[] }) {
   const known = list.filter(v => v.state !== 'missing' && v.state !== 'learning'), out = known.filter(v => v.state !== 'in')
   return <a className="card tile" href="#health"><h3>Health monitor<Chev /></h3><Scales list={list} />
-    <p>{!known.length ? (list.some(v => v.state === 'learning') ? 'Learning your range' : 'No signals yet') : !out.length ? <><b>{known.length} of {known.length}</b> in your range</> : out.length === 1 ? <><b>{SHORT(out[0].k)}</b> {out[0].state} your range</> : <><b>{out.length} of {known.length}</b> outside your range</>}</p></a>
+    <p>{!known.length ? (list.some(v => v.state === 'learning') ? 'Learning your range' : 'No signals yet') : !out.length ? <><b>{known.length} of {known.length}</b> in your range</> : out.every(v => vitalTone(v) === 'good') ? <><b>{out.length} of {known.length}</b> better than usual</> : out.length === 1 ? <><b>{SHORT(out[0].k)}</b> {out[0].state} your range</> : <><b>{out.length} of {known.length}</b> outside your range</>}</p></a>
 }
 function StressTile({ d, bins, today }: { d: Day; bins: StressBin[]; today: boolean }) {
   const s = d.stress, v = s ? (today ? s.current : s.avg) : null, live = bins.filter(b => b.kind !== 'none'), n = 26, step = Math.max(1, live.length / n)

@@ -14,7 +14,7 @@ export function Week() {
   return <><Bar title="Your week"><div className="pager"><button className="icon" aria-label="Earlier week" disabled={!older} onClick={() => turn(-1)}><Back /></button><b>{on ? 'This week' : rangeName(t, addDays(t, 6))}</b><button className="icon flip" aria-label="Later week" disabled={!newer} onClick={() => turn(1)}><Back /></button></div></Bar>
     <header className="top report"><h1>{r.title}</h1>{r.text && <p className="lead">{r.text}</p>}</header>
     <div className="cols"><div><Averages r={r} />
-      <section><Head title="Strain and recovery" /><Pair p={p} plain /><Balance r={r} /></section>
+      {(r.avg.strain.now ?? r.avg.recovery.now) !== null && <section><Head title="Strain and recovery" /><Pair p={p} plain /><Balance r={r} /></section>}
       {r.sleep && <section><Head title="Sleep" /><SleepSum r={r} /></section>}</div>
     <div><section><Head title="Goals" /><GoalGrid week={r.week} from={t} /></section>
       <section><Head title="Training" />{r.sessions.n ? <><dl className="stats s3"><div><dt>Sessions</dt><dd>{r.sessions.n}</dd></div><div><dt>Time</dt><dd>{dur(r.sessions.min)}</dd></div><div><dt>Distance</dt><dd>{r.sessions.km > 0 ? <>{r.sessions.km.toFixed(1)}<small>km</small></> : '–'}</dd></div></dl>

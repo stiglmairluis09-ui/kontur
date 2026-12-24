@@ -87,7 +87,7 @@ export function weekReport(days: Day[], t: number): Report {
   const fits = all.map(strainFit), count = (f: string) => fits.filter(q => q === f).length, fit = { within: count('within'), above: count('above'), below: count('below'), n: fits.filter(f => f !== 'unknown').length }
   const list = all.flatMap(d => d.workouts.map((w, i) => ({ w, i, date: d.date }))), rec = all.filter(d => d.recovery !== null).sort((a, b) => b.recovery! - a.recovery!)
   const avg = { sleepScore: pair('sleepScore'), recovery: pair('recovery'), strain: pair('strain') }, n = all.length, short = nights.length ? (need - got) / nights.length : 0
-  const title = n < 3 ? 'Too few days for a summary yet'
+  const title = Math.max(nights.length, fit.n) < 3 ? 'Too few days for a summary yet'
     : fit.above >= 3 && (avg.recovery.now ?? 100) < 60 ? 'You did more than you recovered from'
     : short > 50 ? 'Sleep held you back'
     : fit.within >= Math.max(3, fit.n / 2) ? 'Strain and recovery were in balance'
@@ -106,6 +106,8 @@ export function weekReport(days: Day[], t: number): Report {
 
 export const MONITOR: MetricKey[] = ['hrv', 'rhr', 'rr', 'spo2', 'temp']
 export interface Vital { k: MetricKey; v: number | null; range: [number, number] | null; state: 'in' | 'above' | 'below' | 'learning' | 'missing' }
+/** Outside the range can also be good news, like a high HRV */
+export const vitalTone = (v: Vital): 'good' | 'watch' | null => (v.state !== 'above' && v.state !== 'below' ? null : METRICS[v.k].good && (v.state === 'above') === METRICS[v.k].good > 0 ? 'good' : 'watch')
 /** Five overnight signals against your own usual range */
 export function vitalsOf(d: Day): Vital[] {
   return MONITOR.map(k => {

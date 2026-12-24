@@ -1,11 +1,11 @@
 /** Overnight signals against your own range, stress through the day, and what a scale or a cuff has measured. */
-import { insights, vitalsOf, word, type Day, type DayRecords, type StressBin } from '@core'
+import { insights, vitalsOf, vitalTone, word, type Day, type DayRecords, type StressBin } from '@core'
 import { useMemo, type CSSProperties } from 'react'
 import { PeriodBar, Stat, usePeriod } from '../charts/Stats'
 import { StressRiver, Timeline } from '../charts/Timeline'
 import { DayBar, Fresh } from '../day'
 import { date, dur, hourLabel, parts, time, useDay, useStore } from '../store'
-import { C, Chev, Empty, Head, IcBreath, RangeTrack } from '../ui'
+import { C, Chev, Empty, Head, IcBreath, RangeTrack, TONE } from '../ui'
 import { InsightList } from './Details'
 import { MetricRow, SHORT } from './Home'
 
@@ -13,9 +13,9 @@ const STATE = { in: 'In your range', above: 'Above your range', below: 'Below yo
 export function Health({ records, bins }: { records: DayRecords | null | undefined; bins: StressBin[] }) {
   const { days } = useStore(), { d, i, today, upto } = useDay(); if (!d) return null
   const list = vitalsOf(d), known = list.filter(v => v.state !== 'missing' && v.state !== 'learning'), out = known.filter(v => v.state !== 'in'), bp = [...upto].reverse().find(q => q.bloodPressure), w = days.some(q => q.weight !== null), s = d.stress
-  return <><DayBar right={<Fresh />} /><header className="top"><h1>{!known.length ? 'Health monitor' : !out.length ? 'All signals are where they usually are' : out.length === 1 ? `${SHORT(out[0].k)} is ${out[0].state} your usual range` : `${out.length} signals are outside your usual range`}</h1></header>
+  return <><DayBar right={<Fresh />} /><header className="top"><h1>{!known.length ? 'Health monitor' : !out.length ? 'All signals are where they usually are' : out.every(v => vitalTone(v) === 'good') ? (out.length === 1 ? `${SHORT(out[0].k)} is better than usual` : `${out.length} signals are better than usual`) : out.length === 1 ? `${SHORT(out[0].k)} is ${out[0].state} your usual range` : `${out.length} signals are outside your usual range`}</h1></header>
     <div className="cols"><div>
-      <section className="first"><Head title="Health monitor"><span className="when">{today ? 'last night' : date(d.dayStart, { weekday: 'long' })}</span></Head><ul className="factors card">{list.map(v => { const [a, u] = parts(v.k, v.v), odd = v.state === 'above' || v.state === 'below'; return <li key={v.k}><a href={`#metric-${v.k}`}><header><strong>{SHORT(v.k)}<Chev /></strong><b>{a}{u && <small>{u}</small>}</b></header>{v.range && v.v !== null && <RangeTrack k={v.k} d={d} color={odd ? C.alert : C.calm} />}<p><span className={odd ? 'delta watch' : 'delta'}>{STATE[v.state]}</span></p></a></li> })}</ul>
+      <section className="first"><Head title="Health monitor"><span className="when">{today ? 'last night' : date(d.dayStart, { weekday: 'long' })}</span></Head><ul className="factors card">{list.map(v => { const [a, u] = parts(v.k, v.v), tone = vitalTone(v); return <li key={v.k}><a href={`#metric-${v.k}`}><header><strong>{SHORT(v.k)}<Chev /></strong><b>{a}{u && <small>{u}</small>}</b></header>{v.range && v.v !== null && <RangeTrack k={v.k} d={d} color={tone ? TONE[tone] : C.calm} />}<p><span className={`delta ${tone ?? ''}`}>{STATE[v.state]}</span></p></a></li> })}</ul>
         <p className="note">Your usual range covers about 19 of 20 ordinary nights. Single days outside it are common after hard training, alcohol, travel or at the start of a cold. Kontur is no medical device. If you feel unwell, ask a doctor.</p></section>
     </div><div>
       <section className="first"><Head title="Stress monitor"><a className="more" href="#stress">Details<Chev /></a></Head>{!s || !records ? records === undefined ? <div className="wait" /> : <p className="quiet">Kontur needs heart rate from the waking day to estimate stress.</p> : <a className="riverlink" href="#stress" aria-label="Open the stress timeline"><Now s={s} today={today} /><StressRiver bins={bins} r={records} d={d} /></a>}

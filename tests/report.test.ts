@@ -1,6 +1,6 @@
 /** Statistics, weekly report and health monitor, and that the interface keeps its days while a sync runs. */
 import { describe, expect, it, vi } from 'vitest'
-import { addDays, compare, dateKey, daysBefore, emptyDay, latestIndex, METRICS, mondayOf, NativeSource, openIndex, pageOf, rangeOf, scoreDays, slotsOf, streakOf, summarizeDay, vitalsOf, weekGoals, weekOf, weekReport, type Day, type DayFacts } from '../core/index'
+import { addDays, compare, dateKey, daysBefore, emptyDay, latestIndex, METRICS, mondayOf, NativeSource, openIndex, pageOf, rangeOf, scoreDays, slotsOf, streakOf, summarizeDay, vitalsOf, vitalTone, weekGoals, weekOf, weekReport, type Day, type DayFacts } from '../core/index'
 
 const GOALS = { sleepMin: 480, steps: 10_000, activeKcal: 500, activeMin: 30 }
 /** Days that end on Sunday, 1 November 2026, across the end of summer time */
@@ -44,7 +44,7 @@ describe('week', () => {
   })
   it('sums up a short week honestly', () => {
     const D = days(40, i => ({ sleep: night(i, 6), load: 60 })), r = weekReport(D, last); expect(r.n).toBe(7); expect(r.sleep!.nights).toBe(7); expect(r.sleep!.got).toBeCloseTo(7 * 342); expect(r.title).toBe('Sleep held you back'); expect(r.text).toMatch(/less than you needed/); expect(r.fit.within + r.fit.above + r.fit.below).toBe(r.fit.n)
-    expect(weekReport(days(2), last).title).toBe('Too few days for a summary yet')
+    expect(weekReport(days(2), last).title).toBe('Too few days for a summary yet'); expect(weekReport(days(40, () => ({ hrv: null, rhr: null })), last).title).toBe('Too few days for a summary yet')
   })
 })
 
@@ -54,6 +54,7 @@ describe('usual range', () => {
   })
   it('reports each signal by itself', () => {
     const D = days(40, i => (i ? { rr: 14 } : { rr: 14, rhr: 70, hrv: null, spo2: 97 })), v = Object.fromEntries(vitalsOf(D[39]).map(q => [q.k, q.state])); expect(v).toEqual({ hrv: 'missing', rhr: 'above', rr: 'in', spo2: 'learning', temp: 'missing' }); expect(METRICS.rhr.good).toBe(-1)
+    const tone = (k: 'hrv' | 'rhr' | 'rr', state: 'above' | 'below' | 'in') => vitalTone({ k, state, v: 1, range: [0, 1] }); expect([tone('hrv', 'above'), tone('hrv', 'below'), tone('rhr', 'below'), tone('rhr', 'above'), tone('rr', 'above'), tone('rr', 'in')]).toEqual(['good', 'watch', 'good', 'watch', 'watch', null])
   })
 })
 
