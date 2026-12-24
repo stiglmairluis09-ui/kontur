@@ -30,11 +30,13 @@ export function RouteMap({ k, c, colors, glow, cursor, onCursor, height: H, full
   /* The ground takes long to draw. While you move the map, only its last picture is moved along, and it is drawn again when the map rests. */
   const drawn = useRef<{ v: View; parts: Part[]; W: number; H: number } | null>(null), busy = useRef(false), rest = useRef<ReturnType<typeof setTimeout>>(undefined), soon = useRef<ReturnType<typeof setTimeout> | null>(null), latest = useRef<{ v: View | null; parts: Part[] }>({ v, parts })
   latest.current = { v, parts }
+  /** Buttons, tools and credits lie next to the map in the page and on top of it on the screen */
+  const covered = (): Bounds[] => { const el = ref.current, o = el?.getBoundingClientRect(); return el && o ? [...el.parentElement!.querySelectorAll(':scope > :is(.icon, .maptools, .credit, .scale)')].map(e => { const r = e.getBoundingClientRect(), x = (BW - W) / 2 - o.left, y = (BH - H) / 2 - o.top; return [r.left + x - 4, r.top + y - 4, r.right + x + 4, r.bottom + y + 4] }) : [] }
   const draw = () => {
     const cv = base.current, { v, parts } = latest.current; clearTimeout(rest.current); if (soon.current) { clearTimeout(soon.current); soon.current = null }
     if (!cv || !v || !W) return
     const w = Math.round(BW * sharp), h = Math.round(BH * sharp); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h }
-    const x = cv.getContext('2d')!; paint(x, parts, v, BW, BH, sharp, clamp((v.k / 0.05) ** 0.45, 0.8, 4.2)); names(x, parts, v, BW, BH, sharp, g.filter((_, i) => i % 3 === 0).map(([a, b]) => [(a - v.x) * v.k + BW / 2, (b - v.y) * v.k + BH / 2]))
+    const x = cv.getContext('2d')!; paint(x, parts, v, BW, BH, sharp, clamp((v.k / 0.05) ** 0.45, 0.8, 4.2)); names(x, parts, v, BW, BH, sharp, g.filter((_, i) => i % 3 === 0).map(([a, b]) => [(a - v.x) * v.k + BW / 2, (b - v.y) * v.k + BH / 2]), covered())
     drawn.current = { v, parts, W, H }; cv.style.transform = 'none'; setStill(o => (o === v ? o : v))
   }
   useEffect(() => {

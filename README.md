@@ -22,7 +22,7 @@ The pictures show sample data, no real person.
 - **Strain** in per cent, from the time in your heart-rate zones, with training and everyday movement kept apart and a target that follows your recovery.
 - **Stress** through the day and the night, measured against what is usual for you and paused while you train.
 - **Sessions** with route, pace, heart rate, height and splits, on a map you can move and zoom.
-- **Runs from Strava**: bring in the archive or single files that Strava gives you, or any other GPX, TCX or FIT file. Kontur joins them with what your watch recorded.
+- **Runs from Strava**: new ones by themselves through Apple Health and Google Health, everything before from the archive or single files that Strava gives you. Any other GPX, TCX or FIT file works as well. Kontur joins them with what your watch recorded.
 - **Planning and journal**: when to go to bed tonight, which training still fits, and what late meals or alcohol do to your next morning.
 
 Missing values stay missing. The scores are Kontur's own estimates, not medical values.
@@ -58,7 +58,7 @@ npm test
 
 ## State
 
-Version 0.4.0. The sync was tested against simulated services, not systematically with real accounts and devices, so expect rough edges.
+Version 0.4.1. The sync was tested against simulated services, not systematically with real accounts and devices, so expect rough edges.
 
 ## Third parties
 

@@ -173,6 +173,11 @@ describe('Google Health routes', () => {
     Object.assign(g.tcx, { a, b, c }); mem.kv.delete('missed'); g.reqs = []; await health.sync(); expect(files()).toBe(4); expect([1, 60, 200].map(d => session(d).route)).toEqual(['yes', 'yes', 'yes']); expect(session(130).route).toBeUndefined(); expect(session(200).splits.length).toBe(5); expect(await imports.open()).toEqual([])
     expect((await health.status())).toMatchObject({ error: null, progress: null }); g.reqs = []; await health.sync(); expect(files()).toBe(0)
   })
+  it('makes one run of two when the watch and Strava recorded it', async () => {
+    g.tcx.s = run('s', 1); const s = addDays(today, -1) + 7 * 3_600_000; g.points.exercise[0].exercise.exerciseMetadata = undefined
+    g.points.exercise.unshift({ _t: dateKey(s), dataPointName: 'users/42/dataTypes/exercise/dataPoints/w', exercise: { interval: { startTime: iso(s - M), endTime: iso(s + 31 * M) }, exerciseType: 'RUNNING', metricsSummary: { caloriesKcal: 410 } } })
+    await login(); expect(got(1).workouts.length).toBe(1); expect(session(1)).toMatchObject({ id: 'users/42/dataTypes/exercise/dataPoints/s', route: 'yes', kcal: 410, distanceKm: 5 })
+  })
   it('gives up early when Google has none, and goes on after a lost connection', async () => {
     const all = Array.from({ length: 30 }, (_, i) => 10 + i * 10), text = all.map(d => run(`x${d}`, d)); await login(); mem.kv.delete('missed'); g.reqs = []; await health.sync(); expect(files()).toBe(12); g.reqs = []; await health.sync(); expect(files()).toBe(0)
     all.forEach((d, i) => { g.tcx[`x${d}`] = text[i] }); let cut = false; Object.defineProperty(g.tcx, 'x100', { configurable: true, enumerable: true, get: () => { if (!cut) { cut = true; g.off = true } return text[9] } })

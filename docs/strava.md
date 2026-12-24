@@ -2,7 +2,15 @@
 
 [Zurück zur Übersicht](../README.de.md)
 
-Kontur übernimmt deine Aktivitäten aus Dateien, die Strava dir selbst gibt: mit Strecke, Tempo, Höhe und, wenn vorhanden, Puls. In der App steht das unter **More**, „Runs from Strava".
+Zwei Wege, beide kostenlos: Neue Läufe können auf dem iPhone von selbst über Apple Health und Google Health ankommen. Alles Bisherige, und jeder Lauf mit seiner genauen Strecke, kommt über Dateien, die Strava dir selbst gibt. In der App steht beides unter **More**, „Runs from Strava".
+
+## Neue Läufe von selbst (iPhone)
+
+1. In der Strava-App unter „Du" auf das Zahnrad tippen, dann „Apps und Geräte verwalten" (Manage Apps and Devices) und „Health". Verbinden, Trainings und Trainingsrouten erlauben und „An Health senden" (Send to Health) einschalten.
+2. In der Google-Health-App „Verbindungen" (Connections) öffnen, dann „Apps und Dienste" und „Apple Health". Mindestens Trainings, Trainingsrouten und Distanz erlauben. Google verlangt dafür ein Google-Konto für Erwachsene.
+3. Kontur findet neue Läufe danach zusammen mit allem anderen in Google Health.
+
+Strava gibt die Strecke nur bei Läufen weiter, die mit der Strava-App selbst aufgezeichnet wurden, Google Health liest derzeit drei Monate zurück ([Strava](https://support.strava.com/hc/en-us/articles/216917527-Health-App-Integration), [Google](https://support.google.com/googlehealth/answer/17037331)). Ob Google die Strecke auch an Kontur weitergibt, ist noch nicht mit echten Konten erprobt. Fehlt sie, holst du sie mit der Datei des Laufs nach. Hat auch deine Uhr den Lauf aufgezeichnet, macht Kontur aus beiden eine Einheit.
 
 ## Alle Aktivitäten auf einmal
 

@@ -134,9 +134,9 @@ function along(at: number[], v: View, W: number, H: number, w: number): [number,
   }
   return best
 }
-/** Places first, then streets, as many as there is room for. `busy` are points of the route that must stay visible. */
-export function names(ctx: CanvasRenderingContext2D, parts: Part[], v: View, W: number, H: number, dpr: number, busy: [number, number][]) {
-  const seen = new Set<string>(), boxes: Bounds[] = [], free = (b: Bounds, r: number) => !boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) && !busy.some(([x, y]) => x > b[0] - r && x < b[2] + r && y > b[1] - r && y < b[3] + r)
+/** Places first, then streets, as many as there is room for. `busy` are points of the route, `covered` are areas under buttons and credits. Both stay free. */
+export function names(ctx: CanvasRenderingContext2D, parts: Part[], v: View, W: number, H: number, dpr: number, busy: [number, number][], covered: Bounds[]) {
+  const seen = new Set<string>(), boxes = [...covered], free = (b: Bounds, r: number) => !boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) && !busy.some(([x, y]) => x > b[0] - r && x < b[2] + r && y > b[1] - r && y < b[3] + r)
   const area = (W * H) / (402 * 340), write = (s: string, x: number, y: number, color: string) => { ctx.strokeStyle = LAND; ctx.lineWidth = 3.5; ctx.strokeText(s, x, y); ctx.fillStyle = color; ctx.fillText(s, x, y) }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.font = '500 11px "Kontur Sans", system-ui, sans-serif'
   let n = 0

@@ -4,6 +4,7 @@
  */
 import type { Baseline, Day, DayFacts, DayRecords, Goals, MetricKey, SleepFacts, SleepSession, Track, Workout, WorkoutFacts } from './types'
 import { between, clamp, HOUR, lowerBound, mean, median, MIN, nums, pct, rollingBaseline, sum, timeMean } from './stats'
+import { once } from './same'
 import { loadOf, sleepForStrain, strainFit, strainFromLoad, targetOf } from './strain'
 import { kindOf, stressOf } from './stress'
 import { bests, climb, course, dropAfter, halvesOf, shapeOf, splitsOf } from './track'
@@ -71,7 +72,7 @@ export function summarizeDay(r: DayRecords, ref: Ref, now: number, tracks: Recor
   const day = between(r.hr, Math.max(r.dayStart, s && s.end > r.dayStart ? s.end : r.dayStart), r.dayEnd)
   const L = day.length && rest ? loadOf(day, rest, ref.maxHr, r.workouts) : null
   const tot = (xs: { v: number }[]) => (xs.length ? sum(xs.map(x => x.v)) : null)
-  const workouts = r.workouts.map(w => summarizeWorkout(w, r, rest, ref.maxHr, tracks[w.id]))
+  const workouts = once(r.workouts, tracks).map(w => summarizeWorkout(w, r, rest, ref.maxHr, tracks[w.id]))
   const bp = r.bloodPressure[r.bloodPressure.length - 1]
   return {
     v: CALC, date: r.date, dayStart: r.dayStart, sleep, rhr, hrv: sleep?.hrv ?? n?.hrv ?? null, rr: sleep?.rr ?? n?.rr ?? null,

@@ -57,7 +57,11 @@ async function daily(scopes: string[], a: number, b: number): Promise<DailyMap> 
  * ground outdoors are asked for as well. A question without an answer is not repeated within an hour.
  */
 const asked = new Map<string, number>()
-const gps = (p: Point) => !!p.dataPointName && (p.exercise?.exerciseMetadata?.hasGps ?? (/RUN|WALK|HIK|BIK|CYCL/.test(p.exercise?.exerciseType ?? '') && Number(p.exercise?.metricsSummary?.distanceMillimeters ?? 0) > 300_000))
+const gps = (p: Point) => {
+  const e = p.exercise, type = e?.exerciseType ?? '', far = e?.metricsSummary?.distanceMillimeters, known = e?.exerciseMetadata?.hasGps
+  if (!p.dataPointName || known !== undefined) return !!p.dataPointName && !!known
+  return /RUN|HIK|BIK|CYCL/.test(type) ? far == null || Number(far) > 300_000 : type.includes('WALK') && Number(far ?? 0) > 300_000
+}
 /** Fetches the routes that are not stored yet, four at a time. A refusal costs one route, a lost connection ends the sync. */
 async function routes(todo: Point[], have: Record<string, Track | null>) {
   const one = async (p: Point) => {

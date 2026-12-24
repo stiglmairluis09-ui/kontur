@@ -1,7 +1,7 @@
 /** Sessions from files: what GPX, TCX, FIT and Strava's archive hold, and how they are joined with a day */
 import { deflateRawSync, gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { emptyDay, joinDay, listedAt, mergeSessions, MIN, parseActivities, parseCsv, parseRecording, patchDay, routesOf, sameSession, sportOf, summarizeDay, toSession, type DayRecords, type ImportedSession } from '../core/index'
+import { emptyDay, joinDay, listedAt, makeTrack, mergeSessions, MIN, once, parseActivities, parseCsv, parseRecording, patchDay, routesOf, sameSession, sportOf, summarizeDay, toSession, type DayRecords, type ImportedSession } from '../core/index'
 import { entriesOf, inflate, readSessions, type Outcome, type Source } from '../web/src/files'
 import { line } from './stubs/memdb'
 
@@ -91,6 +91,14 @@ describe('a day with sessions from files', () => {
   it('adds a session the watch does not know, and leaves other days alone', () => { const r = joinDay({ ...watch, workouts: [watch.workouts[1]] }, [s]); expect(r.workouts.map(w => w.id)).toEqual([s.id, 'w2']); expect(r.workouts[0].also).toBeUndefined(); expect(joinDay({ ...emptyDay(day - 86_400_000) }, [s]).workouts).toEqual([]) })
   it('keeps the route of the watch when the file has none', () => { const r = joinDay({ ...watch, workouts: [{ ...watch.workouts[0], route: 'yes' }] }, [{ ...s, track: null }]); expect(r.workouts[0]).toMatchObject({ id: 'w1', route: 'yes', name: 'Lauf am Morgen', also: 'w1' }) })
   it('tells sessions apart that only touch', () => { const a = { start: 0, end: 60 }; expect(sameSession(a, { start: 5, end: 58 })).toBe(true); expect(sameSession(a, { start: 50, end: 110 })).toBe(false); expect(sameSession(a, { start: 0, end: 200 })).toBe(false) })
+  it('counts a run once when two apps deliver it', () => {
+    const t = { source: 'Google Health', climbM: null, activeSec: null }, w = { ...t, id: 'watch', type: 'Run', start: 60_000, end: 1_800_000, kcal: 400, distanceKm: null }, p = { ...t, id: 'phone', type: 'Run', start: 0, end: 1_830_000, kcal: null, distanceKm: 5.2 }, track = makeTrack(line(0, 30, 5), 0, 1_800_000)
+    for (const l of [[w, p], [p, w]]) expect(once(l, { phone: track })).toEqual([{ ...p, kcal: 400 }])
+    // The route decides, whoever recorded it
+    expect(once([w, p], { watch: track })).toEqual([{ ...w, distanceKm: 5.2 }]); expect(once([{ ...w, type: 'Workout' }, { ...p, distanceKm: null }])[0]).toMatchObject({ id: 'watch', type: 'Run' })
+    // A walk noticed on the way does not replace the training, and sessions one after the other stay two
+    expect(once([{ ...w, type: 'Strength' }, { ...p, type: 'Walk' }]).length).toBe(2); expect(once([w, { ...p, start: 1_800_000, end: 3_600_000 }]).length).toBe(2)
+  })
   it('completes one file with another', () => { const m = mergeSessions({ ...quiet, id: 'own-1', name: null }, { ...s, track: null, kcal: 12, source: 'Imported file' }); expect(m).toMatchObject({ id: 'own-1', name: 'Lauf am Morgen', kcal: 12, source: 'Strava' }); expect(m.track).toBe(s.track); expect(m.hr.length).toBe(s.hr.length) })
   it('shows sessions in a stored day at once and takes them out again', () => {
     const f = facts(watch), p = patchDay(f, [quiet], 50, 190); expect(p.workouts[0]).toMatchObject({ id: s.id, also: 'w1', route: 'yes', name: 'Lauf am Morgen', load: f.workouts[0].load, avgHr: f.workouts[0].avgHr }); expect(p.workouts[0].splits.length).toBe(6); expect(p.load).toBe(f.load)

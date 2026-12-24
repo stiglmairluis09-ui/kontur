@@ -4,15 +4,9 @@
  */
 import { summarizeWorkout } from './analyze'
 import { isImported, type ImportedSession } from './recording'
+import { match } from './same'
 import { between } from './stats'
 import type { DayFacts, DayRecords, Track, Workout, WorkoutFacts } from './types'
-
-interface Span { start: number; end: number }
-const shared = (a: Span, b: Span) => Math.min(a.end, b.end) - Math.max(a.start, b.start)
-/** Two recordings of one session cover the same time for at least half of the longer one */
-export const sameSession = (a: Span, b: Span) => shared(a, b) >= 0.5 * Math.max(a.end - a.start, b.end - b.start)
-/** Position of the session that fits best, or -1 */
-const match = (l: Span[], s: Span) => l.reduce((best, w, i) => (sameSession(w, s) && (best < 0 || shared(w, s) > shared(l[best], s)) ? i : best), -1)
 
 /** The file knows route, distance and name, the watch usually knows the energy. Without a route in the file, the one of the watch stays. */
 function combine(s: ImportedSession, h?: Workout): Workout {

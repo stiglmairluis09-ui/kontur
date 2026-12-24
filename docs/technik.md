@@ -57,7 +57,7 @@ Sagt Google bei einer Einheit im Freien nicht, ob es eine Strecke gibt, fragt Ko
 
 Unter More, „Runs from Strava" liest Kontur GPX-, TCX- und FIT-Dateien und das ZIP-Archiv, das Strava auf Wunsch schickt ([Anleitung](strava.md)). Welche Art Datei es ist, erkennt es am Inhalt (`core/recording.ts`). Ein Archiv liest die Oberfläche in Stücken und entpackt nur, was sie braucht (`web/src/files.ts`), deshalb darf es größer sein als der Speicher.
 
-Zwei Aufzeichnungen gelten als dieselbe Einheit, wenn sie sich über mindestens die Hälfte der längeren überschneiden (`core/imports.ts`). Dann liefert die Datei Strecke, Name, Distanz und Höhenmeter, die Uhr die Energie, und der Puls kommt von dort, wo er dichter gemessen ist.
+Zwei Aufzeichnungen gelten als dieselbe Einheit, wenn sie sich über mindestens die Hälfte der längeren überschneiden (`core/same.ts`). Das gilt auch, wenn Uhr und Strava denselben Lauf an Google Health oder Apple Health liefern: Er zählt einmal, die Aufzeichnung mit der Strecke bleibt. Dann liefert die Datei Strecke, Name, Distanz und Höhenmeter, die Uhr die Energie, und der Puls kommt von dort, wo er dichter gemessen ist.
 
 Keine Gesundheitsquelle kann diese Einheiten noch einmal liefern. Sie liegen deshalb verschlüsselt neben dem Tagebuch, bleiben beim Wechsel der Quelle erhalten und verschwinden mit „Delete all data in Kontur" (`mobile/src/imports.ts`). Alte Tage zeigen die Einheit sofort, ihren Strain rechnet Kontur neu, sobald der nächste Sync die Messwerte dieses Tages gelesen hat.
 

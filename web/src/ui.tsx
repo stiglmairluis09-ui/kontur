@@ -73,9 +73,11 @@ export function RangeTrack({ k, d, color }: { k: MetricKey; d: Day; color: strin
   </div>
 }
 
+/** Opens a dialog and gives it the focus itself. Otherwise its first button would light up as if it had been chosen. */
+export function show(d: HTMLDialogElement) { d.tabIndex = -1; d.showModal(); d.focus({ preventScroll: true }) }
 export function Sheet({ open, close, title, children }: { open: boolean; close: () => void; title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { const d = ref.current; if (!d) return; if (open && !d.open) d.showModal(); if (!open && d.open) d.close() }, [open])
+  useEffect(() => { const d = ref.current; if (!d) return; if (open && !d.open) show(d); if (!open && d.open) d.close() }, [open])
   return <dialog ref={ref} className="sheet" onClose={close} onClick={e => e.target === ref.current && close()} aria-label={title}>
     {open && <div className="sheetin"><header><h2>{title}</h2><button className="icon" onClick={close} aria-label="Close"><X /></button></header>{children}</div>}
   </dialog>

@@ -5,7 +5,7 @@ import { Along } from '../charts/Along'
 import { ZoneBar } from '../charts/Zones'
 import { RouteGlyph, RouteMap, useStreets } from '../map/RouteMap'
 import { date, dur, grp, haptic, hub, store, time, useMedia, useRecords, useStore } from '../store'
-import { Bar, C, Empty, Expand, Head, Seg, SPORT, TONE, useSize, X, ZONE } from '../ui'
+import { Bar, C, Empty, Expand, Head, Seg, show, SPORT, TONE, useSize, X, ZONE } from '../ui'
 import { titleOf } from './Activity'
 
 type Tint = 'pace' | 'hr' | 'alt'
@@ -76,7 +76,7 @@ function Route({ k, c, hr, rest, maxHr, ride, t, onT, height }: { k: Track; c: C
     return speed.map(q => (q ? SPEED(step((q - range[0]) / (range[1] - range[0] || 1))) : '#3A4259'))
   }, [tint, c, hr, speed, range])
   const i = t === null ? null : k.t.reduce((a, q, j) => (Math.abs(q - t) < Math.abs(k.t[a] - t) ? j : a), 0), pick = (j: number | null) => onT(j === null ? null : k.t[j])
-  useEffect(() => { const e = dlg.current; if (!e) return; if (full && !e.open) { setVh(innerHeight); e.showModal() } if (!full && e.open) e.close() }, [full])
+  useEffect(() => { const e = dlg.current; if (!e) return; if (full && !e.open) { setVh(innerHeight); show(e) } if (!full && e.open) e.close() }, [full])
   useEffect(() => { const f = () => setVh(innerHeight); addEventListener('resize', f); return () => removeEventListener('resize', f) }, [])
   useEffect(() => { if (!full) return; void store.phone?.call({ type: 'swipe', back: false }).catch(() => {}); return () => { void store.phone?.call({ type: 'swipe', back: true }).catch(() => {}) } }, [full])
   const say = (q: number) => (ride ? `${(q * 3.6).toFixed(0)}` : mmss(1000 / Math.max(0.3, q))), alt = c.alt

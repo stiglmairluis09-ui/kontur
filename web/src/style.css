@@ -6,7 +6,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 "Kontur S
 h1,h2,h3,p,dl,dd,ul,ol{margin:0;padding:0}ul,ol{list-style:none}a{color:inherit;text-decoration:none}
 button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
 b,strong{font-weight:600}small{font-size:.8125rem;font-weight:400}
-:focus-visible{outline:2px solid var(--calm);outline-offset:3px;border-radius:8px}
+:focus-visible{outline:2px solid var(--calm);outline-offset:3px;border-radius:8px}dialog:focus{outline:none}
 #boot{padding:40vh 20px;text-align:center;color:var(--ink2)}
 #app{position:relative;min-height:100vh;isolation:isolate}
 main{position:relative;z-index:1;padding:calc(8px + var(--sat,0px)) var(--gut) calc(116px + var(--sab,0px));max-width:680px;margin:0 auto}
@@ -166,7 +166,7 @@ svg{display:block;overflow:visible}.plot{position:relative;touch-action:pan-y;cu
 /* One session */
 .map{position:relative;margin:0 calc(var(--gut)*-1);overflow:hidden;touch-action:pan-y;-webkit-mask:linear-gradient(transparent,#000 34px calc(100% - 34px),transparent);mask:linear-gradient(transparent,#000 34px calc(100% - 34px),transparent)}.map canvas{position:absolute;display:block;transform-origin:50% 50%}.map.full{margin:0;touch-action:none;-webkit-mask:none;mask:none;cursor:grab}.map.wait{border-radius:0}
 .routebox{margin-top:2px}.mapwrap{position:relative}.expand{position:absolute;top:26px;right:-8px;background:rgba(8,10,16,.72);backdrop-filter:blur(10px)}
-.credit{position:absolute;right:0;bottom:12px;font-size:.6875rem;color:var(--ink3);line-height:1}.mapwrap .scale{position:absolute;left:0;bottom:9px}
+.credit{position:absolute;right:0;bottom:12px;font-size:.6875rem;color:var(--ink3);line-height:1}.credit,.mapwrap .scale{text-shadow:0 0 3px #06080D,0 0 3px #06080D,0 0 6px #06080D}.mapwrap .scale{position:absolute;left:0;bottom:9px}
 .mapnote{position:absolute;z-index:1;left:50%;top:28px;transform:translateX(-50%);padding:6px 12px;border-radius:14px;background:rgba(8,10,16,.78);font-size:.8125rem;color:var(--ink2);white-space:nowrap;animation:in .2s .5s ease-out both}.mapnote .link{min-height:0;font-size:inherit}.mapdlg .mapnote{top:calc(20px + var(--sat,0px))}
 .maptools{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:10px}.maptools .seg{margin:0;flex:none}.scale{display:flex;align-items:center;gap:8px;font-size:.8125rem;color:var(--ink2);white-space:nowrap}.scale i{width:52px;height:6px;border-radius:3px}
 .seg.mini{padding:2px}.seg.mini button{min-height:34px;padding:0 11px;font-size:.8125rem}

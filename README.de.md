@@ -30,7 +30,7 @@ Läufe aus Strava übernehmen: [Schritt für Schritt](docs/strava.md). Android, 
 core/     Datenmodell, Scores, Strecken, Tagesplan, Tagebuch-Statistik, Bridge-Protokoll (TypeScript, ohne Abhängigkeiten)
 web/      Oberfläche: React, eigene Charts auf d3-Basis, Ringe in WebGL, eigene Karte. Baut zu einer einzigen HTML-Datei
 mobile/   iPhone- und Android-App: React Native (Expo), Apple Health, Google Health, Health Connect, verschlüsselte Datenbank, Hintergrund-Sync
-tests/    219 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Dateien, Google-Anmeldung und Sync-Ablauf
+tests/    221 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Dateien, Google-Anmeldung und Sync-Ablauf
 .github/  Tests und Bau der iPhone-App auf GitHub, ohne eigenen Mac
 ```
 
@@ -51,7 +51,7 @@ Die Oberfläche kennt nur die Schnittstelle `HealthSource` (`core/types.ts`). Be
 
 ## Stand
 
-Version 0.4.0. Geprüft: Typen, 219 Tests, die Darstellung aller Seiten in Chrome und in WebKit (der Engine des iPhones), der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect. Das Lesen von FIT-Dateien stimmt bei rund 40 echten Aufzeichnungen mit dem SDK von Garmin überein. Bei jeder Änderung fragt GitHub den echten Kartenserver, ob seine Kacheln noch so aussehen, wie Kontur sie liest.
+Version 0.4.1. Geprüft: Typen, 221 Tests, die Darstellung aller Seiten in Chrome und in WebKit (der Engine des iPhones), der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect. Das Lesen von FIT-Dateien stimmt bei rund 40 echten Aufzeichnungen mit dem SDK von Garmin überein. Bei jeder Änderung fragt GitHub den echten Kartenserver, ob seine Kacheln noch so aussehen, wie Kontur sie liest.
 
 **Nicht systematisch mit echten Diensten und Geräten geprüft:** das Verhalten auf einem echten iPhone oder Android-Handy, die Anmeldung und der Abruf bei der echten Google Health API, echte GPS-Strecken von dort und ein echtes Archiv aus einem Strava-Konto.
 
