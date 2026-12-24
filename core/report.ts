@@ -9,6 +9,11 @@ import type { Day, DayFacts, Goals, MetricKey, WorkoutFacts } from './types'
 export const hasData = <T extends DayFacts>(d: T | null | undefined): d is T => !!d && (!!d.sleep || !!d.hrLast || d.steps !== null || d.hrv !== null || d.rhr !== null)
 /** The day to open with: today, or the latest day with data while nothing from today has arrived */
 export function latestIndex(days: DayFacts[]) { for (let i = days.length - 1; i > Math.max(-1, days.length - 15); i--) if (hasData(days[i])) return i; return days.length - 1 }
+/** After midnight and before you slept, the evening still belongs to the day before. That day stays open. */
+export function openIndex(days: DayFacts[], now: number) {
+  const i = latestIndex(days), d = days[i]
+  return i > 0 && new Date(now).getHours() < 5 && d.dayStart === dayStartOf(now) && !d.sleep && hasData(days[i - 1]) ? i - 1 : i
+}
 /** Days in a row with data, up to a day. Today may still be empty. */
 export function streakOf(days: Day[], i = days.length - 1) { let n = 0; if (!hasData(days[i])) i--; while (i >= 0 && hasData(days[i])) { n++; i-- } return n }
 

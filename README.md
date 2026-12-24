@@ -6,7 +6,7 @@ Fitness-, Schlaf- und Recovery-App. Eine Oberfläche, drei Ziele: Web-Prototyp, 
 core/     Datenmodell, Scores, Strecken, Tagesplan, Tagebuch-Statistik, Bridge-Protokoll (TypeScript, ohne Abhängigkeiten)
 web/      Oberfläche: React, eigene Charts auf d3-Basis, Ringe in WebGL, eigene Karte. Baut zu einer einzigen HTML-Datei
 mobile/   iPhone- und Android-App: React Native (Expo), Apple Health, Google Health, Health Connect, verschlüsselte Datenbank, Hintergrund-Sync
-tests/    138 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Datenübernahme, Google-Anmeldung und Sync-Ablauf
+tests/    139 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Datenübernahme, Google-Anmeldung und Sync-Ablauf
 .github/  Baut die iPhone-App auf GitHubs Macs, ohne eigenen Mac
 ```
 
@@ -155,7 +155,7 @@ Verglichen wird der Morgen nach einem Tag mit und ohne die Notiz, jeweils als Ab
 
 ## Stand
 
-Geprüft: Typen, 138 Tests, der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect.
+Geprüft: Typen, 139 Tests, der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect.
 
 **Nicht mit echten Diensten und Geräten geprüft:** das Verhalten auf einem echten iPhone oder Android-Handy, die Anmeldung und der Abruf bei der echten Google Health API, die Aktualisierung im Hintergrund, echte GPS-Strecken, echte Kacheln von OpenFreeMap und die Oberfläche in Safaris Browser-Engine.
 

@@ -1,6 +1,6 @@
 /** Statistics, weekly report and health monitor, and that the interface keeps its days while a sync runs. */
 import { describe, expect, it, vi } from 'vitest'
-import { addDays, compare, dateKey, daysBefore, emptyDay, latestIndex, METRICS, mondayOf, NativeSource, pageOf, rangeOf, scoreDays, slotsOf, streakOf, summarizeDay, vitalsOf, weekGoals, weekOf, weekReport, type Day, type DayFacts } from '../core/index'
+import { addDays, compare, dateKey, daysBefore, emptyDay, latestIndex, METRICS, mondayOf, NativeSource, openIndex, pageOf, rangeOf, scoreDays, slotsOf, streakOf, summarizeDay, vitalsOf, weekGoals, weekOf, weekReport, type Day, type DayFacts } from '../core/index'
 
 const GOALS = { sleepMin: 480, steps: 10_000, activeKcal: 500, activeMin: 30 }
 /** Days that end on Sunday, 1 November 2026, across the end of summer time */
@@ -25,6 +25,10 @@ describe('periods', () => {
   it('turns pages and stops at both ends', () => {
     expect(pageOf(D, end, 'week', 1)).toBeNull(); expect(pageOf(D, end, 'week', -1)).toBe(end - 7); expect(pageOf(D, end - 3, 'week', 1)).toBe(end); expect(pageOf(D, 5, 'week', -1)).toBeNull(); expect(pageOf(D, end, 'month', -1)).toBe(end - 30)
     const y = pageOf(D, end, 'year', -1)!; expect(dateKey(D[y].dayStart)).toBe('2025-11-30')
+  })
+  it('stays with the evening until you slept', () => {
+    const f = facts(5), at = (h: number) => last + h * 3_600_000; expect(openIndex(f, at(0.5))).toBe(3); expect(openIndex(f, at(8))).toBe(4); expect(openIndex(f, addDays(last, 1) + 3_600_000)).toBe(4); expect(openIndex([], at(1))).toBe(-1)
+    f[4] = { ...f[4], sleep: { start: 0 } as any }; expect(openIndex(f, at(0.5))).toBe(4)
   })
   it('finds the newest day with data', () => {
     const f = facts(5); f[4] = summarizeDay(emptyDay(last), { rhr: null, hrv: null, maxHr: 188 }, last); expect(latestIndex(f)).toBe(3); expect(latestIndex(facts(5))).toBe(4); expect(latestIndex([])).toBe(-1); expect(streakOf(scoreDays(f, GOALS))).toBe(4)

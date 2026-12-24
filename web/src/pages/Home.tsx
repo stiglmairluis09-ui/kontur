@@ -72,12 +72,12 @@ function StressTile({ d, bins, today }: { d: Day; bins: StressBin[]; today: bool
 
 function MyDay({ d, today }: { d: Day; today: boolean }) {
   const { journal, now } = useStore(), { plan } = usePlan(), s = d.sleep, key = today ? dateKey(openDay(now, journal)) : d.date, entry = journal.find(j => j.date === key), n = entry?.tags.length ?? 0, eve = today && key !== d.date
-  const ask = !today ? 'Your notes' : eve ? 'How was yesterday evening?' : 'How was today?'
+  const late = !!plan && plan.bed < now && now < plan.wake, ask = !today ? 'Your notes' : eve ? 'How was yesterday evening?' : 'How was today?'
   return <section><Head title={today ? 'My day' : date(d.dayStart, { weekday: 'long' })}><a className="more" href="#journal"><Plus />Note</a></Head><ul className="list card">
     <li><a href="#sleep"><span className="ico" style={css(C.sleep)}><IcMoon /></span><span><b>Sleep</b><small>{s ? `${time(s.start)} to ${time(s.end)}` : today ? 'Last night has not arrived yet' : 'Not recorded'}</small></span><span className="r"><b>{s ? dur(s.asleepMin) : '–'}</b><small>{s ? `score ${d.sleepScore}` : ''}</small></span></a></li>
     {d.workouts.map((w, i) => { const h = headline(w); return <li key={w.id}><a href={`#workout-${d.date}-${i}`}><span className="ico" style={css(SPORT(w.type))}><SportIcon type={w.type} /></span><span><b>{titleOf(w)}</b><small>{time(w.start)} to {time(w.end)}</small></span><span className="r"><b>{h.a}<small>{h.au}</small></b><small>{h.b}</small></span></a></li> })}
     <li><a href="#journal"><span className="ico" style={css(C.ink2)}><IcJournal /></span><span><b>{ask}</b><small>{entry ? (n ? `${n} ${n === 1 ? 'thing' : 'things'} noted` : 'Nothing special noted') : 'Not noted yet'}</small></span><Chev /></a></li>
-    {today && plan && <li><a href="#plan"><span className="ico" style={css(C.calm)}><IcPlan /></span><span><b>Tonight</b><small>{dur(plan.needMin)} of sleep before {time(plan.wake)}</small></span><span className="r"><b>{time(plan.bed)}</b><small>lights out</small></span></a></li>}
+    {today && plan && <li><a href="#plan"><span className="ico" style={css(C.calm)}><IcPlan /></span><span><b>Tonight</b><small>{late ? `Alarm at ${time(plan.wake)}, ${dur((plan.wake - now) / 60_000)} from now` : `${dur(plan.needMin)} of sleep before ${time(plan.wake)}`}</small></span><span className="r"><b>{late ? 'Now' : time(plan.bed)}</b><small>lights out</small></span></a></li>}
   </ul></section>
 }
 

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
-import { latestIndex, type Boot, type Envelope, type Event, type Reply } from '@core'
+import { openIndex, type Boot, type Envelope, type Event, type Reply } from '@core'
 import ui from '../assets/app.html'
 import { scheduleBackgroundSync } from './background'
 import type { Backend } from './backend'
@@ -30,7 +30,7 @@ void SplashScreen.preventAutoHideAsync()
  */
 async function boot(): Promise<Boot> {
   const [status, facts, notes, prefs] = await Promise.all([health.status(), health.facts(), journal.all().catch(() => []), journal.prefs().catch(() => null)])
-  const day = facts[latestIndex(facts)], last = day ? await health.stored(day.date).catch(() => null) : null
+  const day = facts[openIndex(facts, Date.now())], last = day ? await health.stored(day.date).catch(() => null) : null
   return { status, facts, journal: notes, prefs, last }
 }
 let first: Promise<Boot> | null = boot()
@@ -44,6 +44,8 @@ async function share() {
   await f.write(await health.exportAll(await journal.all()))
   try { await Sharing.shareAsync(f.uri, { mimeType: 'application/json', dialogTitle: 'Export my data' }) } finally { if (f.exists) f.delete() }
 }
+/** Another source may need another way to stay current while the app is closed */
+const watch = () => { void scheduleBackgroundSync().catch(() => {}) }
 async function answer(m: Envelope, route: (r: string) => void): Promise<unknown> {
   switch (m.type) {
     case 'boot': { const b = first ?? boot(); first = null; return b }
@@ -51,9 +53,9 @@ async function answer(m: Envelope, route: (r: string) => void): Promise<unknown>
     case 'facts': return health.facts()
     case 'records': return health.records(m.date)
     case 'sync': await health.resume(); return void (await health.sync())
-    case 'permissions': return health.askFor(m.types)
+    case 'permissions': await health.askFor(m.types); return watch()
     case 'openHealthApp': return health.openSettings()
-    case 'googleSignIn': if (!health.googleSignIn) throw new Error('On Android, Google Health data arrives through Health Connect.'); return health.googleSignIn(m.clientId)
+    case 'googleSignIn': if (!health.googleSignIn) throw new Error('On Android, Google Health data arrives through Health Connect.'); await health.googleSignIn(m.clientId); return watch()
     case 'googleSignOut': return health.googleSignOut?.()
     case 'setMaxHr': return health.setMaxHr(m.maxHr)
     case 'export': return share()
@@ -76,7 +78,7 @@ function Shell() {
   useEffect(() => {
     // The page says when it is painted. If it never does, the splash screen must not stay forever.
     const late = setTimeout(() => void SplashScreen.hideAsync(), 6000)
-    void booted.then(() => { void health.sync(); void scheduleBackgroundSync().catch(() => {}) })
+    void booted.then(() => { void health.sync(); watch() })
     const s = AppState.addEventListener('change', v => { if (v === 'active') void health.sync() }), t = setInterval(() => { if (AppState.currentState === 'active') void health.sync() }, 5 * 60_000)
     const b = BackHandler.addEventListener('hardwareBackPress', () => { if (route.current === 'home') return false; web.current?.injectJavaScript('history.back();true;'); return true })
     return () => { s.remove(); b.remove(); clearInterval(t); clearTimeout(late) }

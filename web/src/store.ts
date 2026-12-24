@@ -1,4 +1,4 @@
-import { dayStartOf, FileSource, hasNative, latestIndex, METRICS, nativePlatform, NativeSource, parseExport, planNight, scoreDays, stressBins, trainingOptions, type Day, type DayFacts, type DayRecords, type Goals, type HealthSource, type JournalDay, type MetricKey, type RecordType, type SourceStatus, type StressBin, type Track } from '@core'
+import { dayStartOf, FileSource, hasNative, latestIndex, METRICS, nativePlatform, NativeSource, openIndex, parseExport, planNight, scoreDays, stressBins, trainingOptions, type Day, type DayFacts, type DayRecords, type Goals, type HealthSource, type JournalDay, type MetricKey, type RecordType, type SourceStatus, type StressBin, type Track } from '@core'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { DemoSource, type Scenario } from './sample/demo'
 
@@ -54,7 +54,13 @@ class Store {
     if (this.phone) requestAnimationFrame(() => requestAnimationFrame(() => void this.phone!.call({ type: 'ready' }).catch(() => {})))
   }
   private demo() { const fixed = (window as { __NOW?: number }).__NOW; return new DemoSource(fixed ? () => fixed : Date.now) }
-  private clock = () => { if (!document.hidden && this.source) this.set({ now: this.source.now() }) }
+  private left = 0
+  /** Keeps the time current. Whoever comes back after a while wants to see the newest day again. */
+  private clock = () => {
+    if (document.hidden) { this.left ||= Date.now(); return }
+    const long = this.left && Date.now() - this.left > 1_800_000; this.left = 0
+    if (this.source) this.set({ now: this.source.now(), ...(long ? { at: null } : {}) })
+  }
   private async use(s: HealthSource) {
     this.off(); if (this.source && this.source !== this.phone && this.source !== s) this.source.dispose()
     this.cache.clear(); this.seen = null
@@ -71,7 +77,7 @@ class Store {
   records(date: string) { let p = this.cache.get(date); if (!p) { p = this.source?.records(date) ?? Promise.resolve(null); this.cache.set(date, p); p.catch(() => this.cache.delete(date)) } return p }
   track(date: string, id: string, ask = false): Promise<Track | null> { return this.source?.track(date, id, ask) ?? Promise.resolve(null) }
   /** Shows another day on every page. The newest one is remembered as "newest", so tomorrow opens with tomorrow. */
-  pick(date: string | null) { const n = this.state.days[latestIndex(this.state.days)]?.date; this.set({ at: date === n ? null : date }) }
+  pick(date: string | null) { const n = this.state.days[openIndex(this.state.days, this.state.now)]?.date; this.set({ at: date === n ? null : date }) }
   async note(d: JournalDay) {
     this.set({ journal: [...this.state.journal.filter(q => q.date !== d.date), d].sort((a, b) => a.date.localeCompare(b.date)) })
     await this.source?.saveJournal(d)
@@ -114,8 +120,9 @@ export const useStore = () => useSyncExternalStore(store.sub, store.get)
 
 /** The day on screen, with all days up to it */
 export function useDay() {
-  const { days, at, now } = useStore(), start = dayStartOf(now)
-  return useMemo(() => { const n = at ? days.findIndex(d => d.date === at) : -1, i = n >= 0 ? n : latestIndex(days), d = days[i] as Day | undefined; return { d, i, upto: days.slice(0, i + 1), today: !!d && d.dayStart === start } }, [days, at, start])
+  const { days, at, now } = useStore(), start = dayStartOf(now), open = openIndex(days, now)
+  // `today` also holds for the evening that goes on after midnight
+  return useMemo(() => { const n = at ? days.findIndex(d => d.date === at) : -1, i = n >= 0 ? n : open, d = days[i] as Day | undefined; return { d, i, upto: days.slice(0, i + 1), today: !!d && (d.dayStart === start || (i === open && i < latestIndex(days))) } }, [days, at, start, open])
 }
 /** Safe to call in render: re-renders when the source changes. */
 export function useRecords(date: string | undefined) {
@@ -177,6 +184,8 @@ export const useRoute = () => useSyncExternalStore(f => { addEventListener('hash
 /** The pages you came through. Going back finds a page where you left it. */
 const trail = [here()], scroll = new Map<string, number>()
 let swapping = false
+// Pages differ in length and arrive late, so the browser's own memory would miss
+try { history.scrollRestoration = 'manual' } catch { /* not supported */ }
 export let returned = false
 addEventListener('scroll', () => { scroll.set(trail[trail.length - 1], window.scrollY) }, { passive: true })
 addEventListener('hashchange', () => {
