@@ -1,6 +1,7 @@
 /** On iPhone there are two sources. One is active at a time, because their HRV values cannot be mixed. */
 import type { JournalDay, RecordType } from '@core'
 import * as db from './db'
+import { SCOPES } from './google'
 import * as client from './googleclient'
 import * as apple from './health.apple'
 import * as google from './health.google'
@@ -16,7 +17,7 @@ async function change(to: Which) {
 }
 
 export function onChange(f: (w: 'status' | 'changed') => void) { const a = apple.onChange(w => { if (which !== 'google') f(w) }), g = google.onChange(w => { if (which === 'google') f(w) }); return () => { a(); g() } }
-export async function status() { const s = await (await now()).status(), g = await client.session(); return { ...s, google: { ready: !!(await client.clientId()), signedIn: !!g?.refresh, account: g?.refresh ? g.email ?? null : null } } }
+export async function status() { const s = await (await now()).status(), g = await client.session(); return { ...s, google: { ready: !!(await client.clientId()), signedIn: !!g?.refresh, account: g?.refresh ? g.email ?? null : null, routes: !!g?.scopes?.includes(SCOPES.location) } } }
 /** The system sheet of Apple Health. Google Health is connected with googleSignIn. */
 export async function askFor(types: RecordType[]) {
   if ((await now()) === google) { await apple.authorize(types); await change('apple'); await client.signOut() }
@@ -39,6 +40,7 @@ export const records = async (date: string) => (await now()).records(date)
 /** Only what is on this phone, so that the first screen never waits for the internet */
 export const stored = async (date: string) => (await now()).stored(date)
 export const track = async (date: string, id: string, _ask: boolean) => (await now()).track(date, id)
+export const imported = async () => (await now()).imported()
 export const setMaxHr = async (v: number) => (await now()).setMaxHr(v)
 export const exportAll = async (journal: JournalDay[]) => (await now()).exportAll(journal)
 export const wipe = async () => (await now()).wipe()

@@ -28,10 +28,12 @@ vi.mock('@kingstinct/react-native-healthkit', () => {
     subscribeToChanges: (_: string, f: () => void) => { hk.subs.push(f); return { remove: () => true } }, configureBackgroundTypes: async () => true, clearBackgroundTypes: async () => true,
   }
 })
-vi.mock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: async () => {} })); vi.mock('expo-crypto', () => ({})); vi.mock('expo-web-browser', () => ({}))
+vi.mock('expo-secure-store', () => ({ AFTER_FIRST_UNLOCK: 0, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async () => null, setItemAsync: async () => {} })); vi.mock('expo-crypto', () => ({})); vi.mock('expo-web-browser', () => ({}))
 vi.mock('../mobile/src/db', () => import('./stubs/memdb'))
 import * as health from '../mobile/src/health.ios'
-import { addDays, CALC, dateKey, dayStartOf } from '../core/index'
+import { addDays, CALC, dateKey, dayStartOf, makeTrack, type ImportedSession } from '../core/index'
+import * as imports from '../mobile/src/imports'
+import * as journal from '../mobile/src/journal'
 import { line, mem, wipe } from './stubs/memdb'
 
 const today = dayStartOf(Date.now()), STEP = 'HKQuantityTypeIdentifierStepCount', one = (ago: number, v: number) => ({ start: addDays(today, -ago), end: addDays(today, -ago) + 300_000, v }), steps = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago)))?.steps ?? null
@@ -91,4 +93,14 @@ describe('Apple Health routes', () => {
   })
   it('remembers for good that an old session has no route', async () => { run('a', 5); await ask(['ExerciseSession']); expect(session(5).route).toBeUndefined(); const n = hk.opened; mem.kv.set('day', String(addDays(today, -1))); await health.sync(); expect(hk.opened).toBe(n) })
   it('does not look for routes indoors and leaves out pauses', async () => { run('a', 1, { meta: { HKIndoorWorkout: true }, sec: 1500 }); await ask(['ExerciseSession']); expect(session(1)).toMatchObject({ type: 'Treadmill run', movingSec: 1500 }); expect(hk.opened).toBe(0) })
+})
+
+describe('sessions from files with Apple Health', () => {
+  const at = (ago: number) => addDays(today, -ago) + 8 * 3_600_000, file = (ago: number): ImportedSession => { const s = at(ago), e = s + 1_800_000; return { id: `own-${s / 1000}`, type: 'Run', name: `Run ${ago}`, start: s, end: e, distanceKm: 6, climbM: null, activeSec: null, kcal: null, source: 'Strava', hr: [], track: makeTrack(line(s, 30, 6), s, e) } }, day = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago)))
+  it('joins them at once, keeps them through every sync and gives the days back', async () => {
+    hk.runs = [{ id: 'w', start: at(3), end: at(3) + 1_800_000, km: 5.8 }]; hk.q.set(STEP, [one(3, 40), one(50, 60)]); await ask(['ExerciseSession', 'Steps']); expect(day(3).workouts[0]).toMatchObject({ id: 'w', distanceKm: 5.8 })
+    await imports.add([file(3), file(50)]); await health.imported(); expect(day(3).workouts).toMatchObject([{ also: 'w', name: 'Run 3', route: 'yes', distanceKm: 6 }]); expect(day(50).workouts[0]).toMatchObject({ name: 'Run 50', route: 'yes' }); await health.sync(); expect(await imports.open()).toEqual([])
+    mem.kv.delete('day'); mem.kv.delete('week'); await health.sync(); expect([day(3).workouts[0].name, day(50).workouts[0].name, day(50).steps]).toEqual(['Run 3', 'Run 50', 60]); expect((await health.records(dateKey(addDays(today, -3)))).workouts[0].name).toBe('Run 3'); expect((await health.track('', file(50).id, false))!.t.length).toBeGreaterThan(300)
+    await imports.forget(); await health.imported(); await health.sync(); expect(day(3).workouts[0]).toMatchObject({ id: 'w', distanceKm: 5.8 }); expect(day(50).workouts).toEqual([]); await journal.wipe()
+  })
 })

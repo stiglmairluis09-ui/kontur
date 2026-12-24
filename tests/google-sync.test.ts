@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const keys = vi.hoisted(() => new Map<string, string>())
 const g = vi.hoisted(() => ({ reqs: [] as { path: string; q: URLSearchParams; body: any }[], auth: null as URLSearchParams | null, scopes: [] as string[], user: 'u1', mail: 'me@example.com', noRefresh: false, built: '', good: 'a1', n: 1, dead: false, off: false, limit: 0, deny: '' as string, disabled: false, hang: false, answer: null as null | ((u: URL) => string), points: {} as Record<string, any[]>, roll: {} as Record<string, any[]>, revoked: [] as string[], entitled: true, tcx: {} as Record<string, string | number> }))
 vi.mock('react-native', () => ({ Linking: { openURL: async () => {}, openSettings: async () => {} }, Platform: { OS: 'ios' } }))
-vi.mock('expo-secure-store', () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (k: string) => keys.get(k) ?? null, setItemAsync: async (k: string, v: string) => { keys.set(k, v) } }))
+vi.mock('expo-secure-store', () => ({ AFTER_FIRST_UNLOCK: 0, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (k: string) => keys.get(k) ?? null, setItemAsync: async (k: string, v: string) => { keys.set(k, v) } }))
 vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, CryptoEncoding: { BASE64: 'base64' }, getRandomBytesAsync: async (n: number) => crypto.getRandomValues(new Uint8Array(n)), digestStringAsync: async (_: string, s: string) => createHash('sha256').update(s).digest('base64') }))
 vi.mock('expo-web-browser', () => ({ openAuthSessionAsync: async (url: string, back: string) => { const u = new URL(url); g.auth = u.searchParams; const a = g.answer ? g.answer(u) : `${back}?state=${u.searchParams.get('state')}&code=4%2F0Ab&scope=x`; return a ? { type: 'success', url: a } : { type: 'cancel' } } }))
 vi.mock('@kingstinct/react-native-healthkit', () => ({ AuthorizationRequestStatus: { unnecessary: 2 }, UpdateFrequency: { hourly: 2 }, isHealthDataAvailable: () => true, isObjectTypeAvailable: () => true, isProtectedDataAvailable: () => true, getRequestStatusForAuthorization: async () => 2, requestAuthorization: async () => { if (!g.entitled) throw new Error('Missing com.apple.developer.healthkit entitlement.') }, queryCategorySamples: async () => [], queryQuantitySamples: async () => [], queryWorkoutSamples: async () => [], queryStatisticsCollectionForQuantity: async () => [], subscribeToChanges: () => ({ remove: () => true }), configureBackgroundTypes: async () => true, clearBackgroundTypes: async () => true }))
@@ -40,11 +40,13 @@ vi.stubGlobal('fetch', async (url: string, o: any = {}) => {
   const f = /^([a-z_]+)\.([a-z_.]+) >= "([^"]+)" AND \1\.\2 < "([^"]+)"$/.exec(u.searchParams.get('filter')!)!; expect(f[1]).toBe(type.replace(/-/g, '_'))
   const p = page((g.points[type] ?? []).filter(x => { const v = x._t as string; return f[2] === 'date' || f[2].includes('civil') ? v.slice(0, 10) >= f[3] && v.slice(0, 10) < f[4] : Date.parse(v) >= Date.parse(f[3]) && Date.parse(v) < Date.parse(f[4]) }), 25, u.searchParams.get('pageToken')); return json({ dataPoints: p.items, ...(p.next ? { nextPageToken: p.next } : {}) })
 })
-import { addDays, CALC, dateKey, dayStartOf, onlyCurrent } from '../core/index'
+import { addDays, CALC, dateKey, dayStartOf, makeTrack, onlyCurrent, type ImportedSession } from '../core/index'
 import { cancel } from '../mobile/src/googleclient'
 import { line, mem, wipe } from './stubs/memdb'
 import { SCOPES } from '../mobile/src/google'
 import * as health from '../mobile/src/health.ios'
+import * as imports from '../mobile/src/imports'
+import * as journal from '../mobile/src/journal'
 
 const ID = '123-abc.apps.googleusercontent.com', today = dayStartOf(Date.now()), iso = (t: number) => new Date(t).toISOString(), M = 60_000
 const steps = (ago: number, v: number) => ({ startTime: iso(addDays(today, -ago)), endTime: iso(addDays(today, -ago) + 5 * M), steps: { countSum: String(v) } }), got = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago)))
@@ -57,7 +59,7 @@ beforeEach(async () => {
 
 describe('Google Health on iPhone', () => {
   it('needs nothing but the account when the app was built with a client', async () => {
-    await expect(health.googleSignIn()).rejects.toThrow(/without Google access/); expect((await health.status()).google).toEqual({ ready: false, signedIn: false, account: null })
+    await expect(health.googleSignIn()).rejects.toThrow(/without Google access/); expect((await health.status()).google).toEqual({ ready: false, signedIn: false, account: null, routes: false })
     g.built = '9-zz.apps.googleusercontent.com'; expect((await health.status()).google!.ready).toBe(true); g.roll.steps = [steps(0, 10)]; await health.googleSignIn(); await health.sync(); expect(g.auth!.get('client_id')).toBe(g.built); expect(g.auth!.get('redirect_uri')).toBe('com.googleusercontent.apps.9-zz:/oauth2redirect'); expect(got(0).steps).toBe(10)
   })
   it('signs in without a secret and imports a year', async () => {
@@ -165,5 +167,65 @@ describe('Google Health routes', () => {
   })
   it('skips one broken file and sessions without GPS', async () => {
     g.tcx.a = run('a', 1); run('b', 2); run('c', 3, false); await login(); expect(session(1).route).toBe('yes'); expect(session(2).route).toBeUndefined(); expect(files()).toBe(2); expect((await health.status()).error).toBeNull()
+  })
+  it('makes up for routes that earlier versions did not ask for, once', async () => {
+    const [a, b, c] = [run('a', 1), run('b', 60), run('c', 200)]; run('d', 130); await login(); expect([1, 60, 200].map(d => session(d).route)).toEqual([undefined, undefined, undefined])
+    Object.assign(g.tcx, { a, b, c }); mem.kv.delete('missed'); g.reqs = []; await health.sync(); expect(files()).toBe(4); expect([1, 60, 200].map(d => session(d).route)).toEqual(['yes', 'yes', 'yes']); expect(session(130).route).toBeUndefined(); expect(session(200).splits.length).toBe(5); expect(await imports.open()).toEqual([])
+    expect((await health.status())).toMatchObject({ error: null, progress: null }); g.reqs = []; await health.sync(); expect(files()).toBe(0)
+  })
+  it('gives up early when Google has none, and goes on after a lost connection', async () => {
+    const all = Array.from({ length: 30 }, (_, i) => 10 + i * 10), text = all.map(d => run(`x${d}`, d)); await login(); mem.kv.delete('missed'); g.reqs = []; await health.sync(); expect(files()).toBe(12); g.reqs = []; await health.sync(); expect(files()).toBe(0)
+    all.forEach((d, i) => { g.tcx[`x${d}`] = text[i] }); let cut = false; Object.defineProperty(g.tcx, 'x100', { configurable: true, enumerable: true, get: () => { if (!cut) { cut = true; g.off = true } return text[9] } })
+    mem.kv.delete('missed'); await health.sync(); expect(cut).toBe(true); expect((await health.status()).error).toMatch(/No internet/); g.off = false; await health.sync(); expect((await health.status()).error).toBeNull(); expect(all.filter(d => session(d).route !== 'yes')).toEqual([]); expect(await imports.open()).toEqual([])
+  })
+})
+
+describe('sessions from files with Google Health', () => {
+  const H = 3_600_000, at = (ago: number) => addDays(today, -ago) + 7 * H, km = 6
+  const file = (ago: number, o: Partial<ImportedSession> = {}): ImportedSession => { const s = at(ago); return { id: `own-${s / 1000}`, type: 'Run', name: `Run ${ago}`, start: s, end: s + 30 * M, distanceKm: km, climbM: 30, activeSec: 1750, kcal: null, source: 'Strava', hr: [], track: makeTrack(line(s, 30, km), s, s + 30 * M), ...o } }
+  /** The watch: a pulse all day, faster during the run, and a session without a route */
+  const watch = (...ago: number[]) => {
+    g.roll['heart-rate'] = ago.flatMap(a => Array.from({ length: 14 * 60 }, (_, i) => { const t = addDays(today, -a) + 6 * H + i * M; return { startTime: iso(t), endTime: iso(t + M), heartRate: { beatsPerMinuteAvg: t >= at(a) && t < at(a) + 30 * M ? 160 : 70 } } })); g.points['daily-resting-heart-rate'] = ago.map(a => rhr(a, 50))
+    g.points.exercise = ago.map(a => ({ _t: dateKey(at(a)), dataPointName: `users/42/dataTypes/exercise/dataPoints/e${a}`, exercise: { interval: { startTime: iso(at(a) - M), endTime: iso(at(a) + 31 * M) }, exerciseType: 'RUNNING', metricsSummary: { caloriesKcal: 400 } } }))
+  }
+  const first = (ago: number) => got(ago)?.workouts[0], reads = () => new Set(g.reqs.filter(r => r.path.endsWith(':rollUp') && /heart-rate/.test(r.path)).map(r => r.body.range.startTime)).size
+  const bring = async (...l: ImportedSession[]) => { const r = await imports.add(l); await health.imported(); return r }
+  beforeEach(async () => { await journal.wipe(); await imports.finished(0) })
+
+  it('joins a recent run at once and without the internet', async () => {
+    watch(2); await login(); const before = got(2).load; expect(first(2)).toMatchObject({ distanceKm: null }); expect(first(2).route).toBeUndefined(); g.reqs = []; g.off = true
+    expect(await bring(file(2))).toEqual({ added: 1, known: 0 }); expect(first(2)).toMatchObject({ id: `own-${at(2) / 1000}`, also: 'users/42/dataTypes/exercise/dataPoints/e2', name: 'Run 2', route: 'yes', distanceKm: km, kcal: 400, source: 'Strava' }); expect(first(2).avgHr).toBeCloseTo(160, 0); expect(first(2).splits.length).toBe(6); expect(got(2).load).toBeCloseTo(before, 0); expect(await imports.open()).toEqual([])
+    const d = dateKey(addDays(today, -2)); expect((await health.stored(d))!.workouts[0].name).toBe('Run 2'); expect((await health.records(d)).workouts.length).toBe(1); expect((await health.track(d, first(2).id, false))!.t.length).toBeGreaterThan(300); expect((await imports.summary())).toEqual({ count: 1, routes: 1, first: at(2), last: at(2) })
+    await health.sync(); g.off = false; await health.sync(); expect(first(2).name).toBe('Run 2'); expect((await health.status()).error).toBeNull()
+  })
+  it('shows an old run at once and reads its day again with the next sync', async () => {
+    watch(100, 45); await login(); const load = got(100).load; mem.facts.get(dateKey(addDays(today, -100))).load = 1; g.reqs = []; g.off = true
+    await bring(file(100), file(300)); expect(first(100)).toMatchObject({ name: 'Run 100', route: 'yes', distanceKm: km }); expect(first(100).avgHr).toBeCloseTo(154, 0); expect(got(100).load).toBe(1); expect(first(300)).toMatchObject({ name: 'Run 300', load: null }); await health.sync(); expect((await imports.open()).length).toBe(2)
+    g.off = false; g.reqs = []; await health.sync(); expect((await health.status())).toMatchObject({ error: null, progress: null }); expect(got(100).load).toBeCloseTo(load, 0); expect(first(100)).toMatchObject({ name: 'Run 100', route: 'yes' }); expect(first(100).avgHr).toBeCloseTo(160, 0); expect(await imports.open()).toEqual([])
+    // Only the weeks around the two runs, and never again
+    expect(reads()).toBeLessThan(8); g.reqs = []; await health.sync(); expect(reads()).toBeLessThan(3); expect((await health.facts())[0].date).toBe(dateKey(addDays(today, -300)))
+  })
+  it('knows a run it already has, and completes it', async () => {
+    watch(2); await login(); await bring(file(2, { track: null, name: null })); expect(first(2).route).toBeUndefined(); expect(first(2).id).toMatch(/e2$/)
+    expect(await bring(file(2, { start: at(2) + 20_000, id: 'own-1' }))).toEqual({ added: 0, known: 1 }); expect((await imports.summary()).count).toBe(1); expect(first(2)).toMatchObject({ route: 'yes', name: 'Run 2' }); expect(got(2).workouts.length).toBe(1)
+  })
+  it('gives the days back when the sessions are removed', async () => {
+    watch(2, 100); await login(); await bring(file(2), file(100), file(4)); expect(first(4)).toMatchObject({ name: 'Run 4', route: 'yes' })
+    await imports.forget(); await health.imported(); expect(first(2)).toMatchObject({ id: expect.stringMatching(/e2$/), distanceKm: null }); expect(first(4)).toBeUndefined(); await health.sync(); expect(first(100)).toMatchObject({ id: expect.stringMatching(/e100$/), distanceKm: null }); expect(first(100).name ?? null).toBeNull(); expect((await imports.summary()).count).toBe(0)
+  })
+  it('keeps the sessions when the source changes, and joins them with the new days', async () => {
+    watch(2, 60); await login(); await bring(file(2), file(60)); await health.googleSignOut(); expect(mem.facts.size).toBe(0); await login(); expect([first(2).name, first(60).name]).toEqual(['Run 2', 'Run 60']); expect(await imports.open()).toEqual([])
+    const j = JSON.parse(await health.exportAll([])); expect(Object.keys(j.tracks)).toContain(`own-${at(60) / 1000}`); expect(j.days.flatMap((d: any) => d.workouts).map((w: any) => w.name)).toEqual(['Run 60', 'Run 2'])
+    await journal.wipe(); expect((await imports.summary()).count).toBe(0)
+  })
+  it('does not lose a run that arrives while a sync is running', async () => {
+    watch(2, 100); await login(); await imports.add([file(100)]); const s = health.sync(); await imports.add([file(2)]); await s; await health.sync(); expect([first(2).name, first(100).name]).toEqual(['Run 2', 'Run 100']); expect(await imports.open()).toEqual([])
+    // The hardest moment: the day is calculated already, and only its route is still on the way
+    g.points.exercise = [{ _t: dateKey(at(1)), dataPointName: 'users/42/dataTypes/exercise/dataPoints/late', exercise: { interval: { startTime: iso(at(1)), endTime: iso(at(1) + 30 * M) }, exerciseType: 'RUNNING', exerciseMetadata: { hasGps: true } } }]
+    let more: Promise<unknown> | null = null; Object.defineProperty(g.tcx, 'late', { configurable: true, enumerable: true, get: () => { more ??= imports.add([file(1)]); return 404 } }); await health.sync(); await more; expect(more).not.toBeNull(); expect(first(1).name).toBe('Run 1'); expect(await imports.open()).toEqual([])
+  })
+  it('asks for a route when Google does not say whether there is one', async () => {
+    const s = at(1); g.points.exercise = [{ _t: dateKey(s), dataPointName: 'users/42/dataTypes/exercise/dataPoints/q', exercise: { interval: { startTime: iso(s), endTime: iso(s + 30 * M) }, exerciseType: 'RUNNING', metricsSummary: { distanceMillimeters: 5_000_000 } } }]; await login(); const asked = () => g.reqs.filter(r => r.path.endsWith(':exportExerciseTcx')).length
+    expect(asked()).toBe(1); await health.sync(); await health.sync(); expect(asked()).toBe(1); expect((await health.status()).google!.routes).toBe(true)
   })
 })

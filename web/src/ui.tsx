@@ -118,5 +118,7 @@ export const Check = () => <I s={16}><path d="M5 14l5.500 5.500L21 8" strokeWidt
 export const Plus = () => <I s={22}><path d="M13 5v16M5 13h16" /></I>
 export const Expand = () => <I s={20}><path d="M15.500 4.500h6v6M10.500 21.500h-6v-6M21.500 4.500l-7 7M4.500 21.500l7-7" /></I>
 export const Back = () => <I s={24}><path d="M16 5l-8 8 8 8" /></I>
+/** Back to the whole route */
+export const Whole = () => <I s={20}><path d="M4 9.500V6a2 2 0 0 1 2-2h3.500M16.500 4H20a2 2 0 0 1 2 2v3.500M22 16.500V20a2 2 0 0 1-2 2h-3.500M9.500 22H6a2 2 0 0 1-2-2v-3.500" /><circle cx="13" cy="13" r="3" fill="currentColor" stroke="none" /></I>
 export const X = () => <I s={22}><path d="M6 6l14 14M20 6L6 20" /></I>
 export const Chev = () => <I s={18}><path d="M10 5l8 8-8 8" /></I>

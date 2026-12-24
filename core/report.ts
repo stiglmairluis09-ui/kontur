@@ -7,7 +7,7 @@ import { addDays, dayStartOf, mean, MIN, nums } from './stats'
 import { strainFit } from './strain'
 import type { Day, DayFacts, Goals, MetricKey, WorkoutFacts } from './types'
 
-export const hasData = <T extends DayFacts>(d: T | null | undefined): d is T => !!d && (!!d.sleep || !!d.hrLast || d.steps !== null || d.hrv !== null || d.rhr !== null)
+export const hasData = <T extends DayFacts>(d: T | null | undefined): d is T => !!d && (!!d.sleep || !!d.hrLast || d.steps !== null || d.hrv !== null || d.rhr !== null || d.workouts.length > 0)
 /** The day to open with: today, or the latest day with data while nothing from today has arrived */
 export function latestIndex(days: DayFacts[]) { for (let i = days.length - 1; i > Math.max(-1, days.length - 15); i--) if (hasData(days[i])) return i; return days.length - 1 }
 /** After midnight and before you slept, the evening still belongs to the day before. That day stays open. */

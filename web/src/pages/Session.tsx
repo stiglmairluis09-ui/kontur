@@ -1,4 +1,4 @@
-import { beatsPerKm, bestName, course, hms, inSquare, isFoot, isRide, mean, mmss, nums, paceOf, sessionNotes, sessionsBefore, speedOf, strainFromLoad, zoneOf, type Course, type Day, type Sample, type Track, type WorkoutFacts } from '@core'
+import { beatsPerKm, bestName, course, hms, inSquare, isFoot, isImported, isRide, mean, mmss, nums, paceOf, sessionNotes, sessionsBefore, speedOf, strainFromLoad, zoneOf, type Course, type Day, type Sample, type Track, type WorkoutFacts } from '@core'
 import { scaleLinear } from 'd3-scale'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Along } from '../charts/Along'
@@ -43,7 +43,7 @@ export function Session({ id }: { id: string }) {
   const best = Object.entries(w.best)
   return <div className="session"><Bar title={titleOf(w)} parent="activity"><span className="when">{date(w.start, { weekday: 'short', day: 'numeric', month: 'short' })}</span></Bar>
     {k && c ? <Route k={k} c={c} hr={hr} rest={rest} maxHr={settings.maxHr} ride={ride} t={t} onT={setT} height={wide ? 460 : 336} /> : loading ? <div className="map wait" style={{ height: 336 }} />
-      : w.route === 'ask' || err ? <div className="noroute"><p>{err ?? 'Your phone keeps the route of this session private until you allow it.'}</p>{w.route === 'ask' && <button className="btn" disabled={busy} onClick={() => void ask()}>{busy ? 'Waiting' : 'Show the route'}</button>}</div> : null}
+      : w.route === 'ask' || err ? <div className="noroute"><p>{err ?? 'Your phone keeps the route of this session private until you allow it.'}</p>{w.route === 'ask' && <button className="btn" disabled={busy} onClick={() => void ask()}>{busy ? 'Waiting' : 'Show the route'}</button>}</div> : <NoRoute w={w} />}
     <div className="two"><dl className={`stats ${stats.length > 4 ? 's3' : 's2'}`}>{stats.slice(0, stats.length > 9 ? 9 : stats.length).map(([l, q]) => <div key={l}><dt>{l}</dt><dd>{q}</dd></div>)}</dl>
     {notes.length > 0 && <section><Head title="What stands out" /><ul className="notes">{notes.slice(0, more ? 9 : 4).map(n => <li key={n.id} style={{ '--c': TONE[n.tone] } as React.CSSProperties}><i /><div><b>{n.title}</b><p>{n.text}</p></div></li>)}</ul>{notes.length > 4 && !more && <button className="link" onClick={() => { haptic(); setMore(true) }}>Show {notes.length - 4} more</button>}</section>}</div>
     <div className="two">
@@ -54,11 +54,19 @@ export function Session({ id }: { id: string }) {
     {best.length > 0 && <section><Head title="Fastest stretches" /><dl className="stats s3">{best.map(([km, sec]) => <div key={km}><dt>{bestName(km)}</dt><dd>{hms(sec)}</dd></div>)}</dl></section>}
     <Others days={days} w={w} />
     {touch && t !== null && k && square && w.shape && <div className="peek" aria-hidden="true"><RouteGlyph shape={w.shape} color={SPORT(w.type)} at={square[k.t.reduce((a, q, j) => (Math.abs(q - t) < Math.abs(k.t[a] - t) ? j : a), 0)]} /></div>}
-    <p className="note">Recorded by {w.source} from {time(w.start)} to {time(w.end)}. Kontur reads it from {hub()}.</p></div>
+    <p className="note">{isImported(w.id) || w.also ? `From ${w.source === 'Strava' ? 'your Strava export' : 'a file you brought in'}, ${time(w.start)} to ${time(w.end)}.${w.also ? ` Joined with the session in ${hub()}.` : ''}` : `Recorded by ${w.source} from ${time(w.start)} to ${time(w.end)}. Kontur reads it from ${hub()}.`}</p></div>
+}
+
+/** Says why a session that covered ground has no map, and what to do about it */
+function NoRoute({ w }: { w: WorkoutFacts }) {
+  const { status } = useStore(), google = status?.kind === 'google-health'
+  if (!store.phone || !w.distanceKm || w.distanceKm < 0.5 || !(isFoot(w.type) || isRide(w.type)) || /indoor|treadmill/i.test(w.type) || Date.now() - w.end < 120_000) return null
+  const shut = google && status?.google?.signedIn && status.google.routes === false
+  return <div className="noroute"><p>{shut ? 'Kontur may not read routes from Google Health. Choose your account again and tick the box for location.' : `${hub()} has no route for this session. If you recorded it with Strava, you can bring the route in.`}</p><a className="btn" href={shut ? '#settings-source' : '#settings-strava'}>{shut ? 'Open data source' : 'Bring in from Strava'}</a></div>
 }
 
 function Route({ k, c, hr, rest, maxHr, ride, t, onT, height }: { k: Track; c: Course; hr: Sample[]; rest: number; maxHr: number; ride: boolean; t: number | null; onT: (t: number | null) => void; height: number }) {
-  const [tint, setTint] = useState<Tint>('pace'), [full, setFull] = useState(false), { can, on } = useStreets(), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0), dlg = useRef<HTMLDialogElement>(null), { status } = useStore(), [vh, setVh] = useState(innerHeight)
+  const [tint, setTint] = useState<Tint>('pace'), [full, setFull] = useState(false), { can, on } = useStreets(), [problem, setProblem] = useState<string | null>(null), [attempt, setAttempt] = useState(0), dlg = useRef<HTMLDialogElement>(null), { status } = useStore(), [vh, setVh] = useState(innerHeight)
   const speed = useMemo(() => c.v.map((_, i) => { const q = nums(c.v.slice(Math.max(0, i - 4), i + 5)); return q.length ? q.reduce((a, b) => a + b, 0) / q.length : 0 }), [c])
   const range = useMemo(() => { const s = [...speed].filter(q => q > 0).sort((a, b) => a - b); return [s[Math.floor(s.length * 0.05)] ?? 0, s[Math.floor(s.length * 0.95)] ?? 1] }, [speed])
   const colors = useMemo(() => {
@@ -70,17 +78,19 @@ function Route({ k, c, hr, rest, maxHr, ride, t, onT, height }: { k: Track; c: C
   const i = t === null ? null : k.t.reduce((a, q, j) => (Math.abs(q - t) < Math.abs(k.t[a] - t) ? j : a), 0), pick = (j: number | null) => onT(j === null ? null : k.t[j])
   useEffect(() => { const e = dlg.current; if (!e) return; if (full && !e.open) { setVh(innerHeight); e.showModal() } if (!full && e.open) e.close() }, [full])
   useEffect(() => { const f = () => setVh(innerHeight); addEventListener('resize', f); return () => removeEventListener('resize', f) }, [])
+  useEffect(() => { if (!full) return; void store.phone?.call({ type: 'swipe', back: false }).catch(() => {}); return () => { void store.phone?.call({ type: 'swipe', back: true }).catch(() => {}) } }, [full])
   const say = (q: number) => (ride ? `${(q * 3.6).toFixed(0)}` : mmss(1000 / Math.max(0.3, q))), alt = c.alt
   const scale = <p className="scale">{tint === 'pace' ? <><span>{say(range[0])}</span><i style={{ background: `linear-gradient(90deg,${[0, .33, .66, 1].map(SPEED).join()})` }} /><span>{say(range[1])} {ride ? 'km/h' : '/km'}</span></> : tint === 'alt' && alt ? <><span>{Math.round(Math.min(...alt))}</span><i style={{ background: `linear-gradient(90deg,${[0, .33, .66, 1].map(HEIGHT).join()})` }} /><span>{Math.round(Math.max(...alt))} m</span></> : <><span>Easy</span><i style={{ background: `linear-gradient(90deg,${ZONE.map((z, j) => `${z} ${j * 20}% ${(j + 1) * 20}%`).join()})` }} /><span>Hard</span></>}</p>
   const tools = <Seg className="mini" label="Colour the route by" items={[['pace', ride ? 'Speed' : 'Pace'], ...(hr.length ? [['hr', 'Heart rate'] as [Tint, string]] : []), ...(alt ? [['alt', 'Height'] as [Tint, string]] : [])]} value={tint} on={setTint} />
   const credit = on && can ? <small className="credit">{status?.kind !== 'demo' && <><a href="https://openmaptiles.org" target="_blank" rel="noreferrer">© OpenMapTiles</a> </>}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap{status?.kind === 'demo' && ' contributors'}</a></small> : null
+  const ask = can && !on && <div className="streets"><p>Show streets and paths around your route? Kontur then loads map data for this area from OpenFreeMap. Their server sees which area you look at, but not your route or your health data.</p><button className="btn" onClick={() => { haptic(); store.settings({ streets: true }) }}>Show streets</button></div>
   return <div className="routebox">
-    <div className="mapwrap"><RouteMap k={k} c={c} colors={colors} glow={GLOW[tint]} cursor={i} onCursor={pick} height={height} unitKm={1} attempt={attempt} onFail={setFailed} />
+    <div className="mapwrap"><RouteMap k={k} c={c} colors={colors} glow={GLOW[tint]} cursor={i} onCursor={pick} height={height} unitKm={1} attempt={attempt} onProblem={setProblem} onOpen={() => { haptic(); setFull(true) }} />
       <button className="icon expand" aria-label="Open the map in full size" onClick={() => { haptic(); setFull(true) }}><Expand /></button>{scale}{credit}</div>
     <div className="maptools">{tools}</div>
-    {can && !on && <div className="streets"><p>Show streets and paths around your route? Kontur then loads map data for this area from OpenFreeMap. Their server sees which area you look at, but not your route or your health data.</p><button className="btn" onClick={() => { haptic(); store.settings({ streets: true }) }}>Show streets</button></div>}
-    {failed && <p className="note" role="status">The streets could not be loaded. Check your internet connection. <button className="link" onClick={() => { haptic(); setAttempt(attempt + 1) }}>Try again</button></p>}
-    <dialog ref={dlg} className="mapdlg" onClose={() => setFull(false)} aria-label="Map">{full && <><RouteMap k={k} c={c} colors={colors} glow={GLOW[tint]} cursor={i} onCursor={pick} height={vh} full unitKm={1} /><button className="icon" aria-label="Close" onClick={() => setFull(false)}><X /></button><div className="maptools">{tools}{scale}</div>{credit}
+    {!full && ask}
+    {problem && <p className="note">Not all streets could be loaded. {/network|offline|connection/i.test(problem) ? 'Check your internet connection.' : problem} <button className="link" onClick={() => { haptic(); setAttempt(attempt + 1) }}>Try again</button></p>}
+    <dialog ref={dlg} className="mapdlg" onClose={() => setFull(false)} aria-label="Map">{full && <><RouteMap k={k} c={c} colors={colors} glow={GLOW[tint]} cursor={i} onCursor={pick} height={vh} full unitKm={1} attempt={attempt} onRetry={() => { haptic(); setAttempt(attempt + 1) }} /><button className="icon" aria-label="Close" onClick={() => setFull(false)}><X /></button><div className="maptools">{tools}{scale}</div>{credit}{ask}
       {i !== null && <dl className="float"><div><dt>{(c.d[i] / 1000).toFixed(2)}<small>km</small></dt><dd>after {mmss((k.t[i] - k.t[0]) / 1000)}</dd></div><div><dt>{speed[i] ? say(speed[i]) : '–'}<small>{ride ? 'km/h' : '/km'}</small></dt><dd>{ride ? 'Speed' : 'Pace'}</dd></div>{alt && <div><dt>{Math.round(alt[i])}<small>m</small></dt><dd>Height</dd></div>}</dl>}</>}</dialog>
   </div>
 }

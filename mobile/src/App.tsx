@@ -12,12 +12,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
-import { openIndex, type Boot, type Envelope, type Event, type Reply } from '@core'
+import { openIndex, type Boot, type Envelope, type Event, type PickedFile, type Reply } from '@core'
 import ui from '../assets/app.html'
 import { scheduleBackgroundSync } from './background'
 import type { Backend } from './backend'
 import * as impl from './health'
+import * as imports from './imports'
 import * as journal from './journal'
+import * as picked from './picked'
 import * as tiles from './tiles'
 
 const health: Backend = impl
@@ -48,7 +50,7 @@ async function share() {
 }
 /** Another source may need another way to stay current while the app is closed */
 const watch = () => { void scheduleBackgroundSync().catch(() => {}) }
-async function answer(m: Envelope, route: (r: string) => void): Promise<unknown> {
+async function answer(m: Envelope, route: (r: string) => void, swipe: (back: boolean) => void): Promise<unknown> {
   switch (m.type) {
     case 'boot': { const b = first ?? boot(); first = null; return b }
     case 'ready': return void SplashScreen.hideAsync()
@@ -66,15 +68,30 @@ async function answer(m: Envelope, route: (r: string) => void): Promise<unknown>
     case 'saveJournal': return journal.save(m.day)
     case 'savePrefs': return journal.savePrefs(m.prefs)
     case 'tile': return tiles.tile(m.z, m.x, m.y)
+    case 'pickFiles': return picked.pick()
+    case 'readFile': return picked.read(m.file, m.from, m.to)
+    case 'dropFiles': return picked.drop(m.files)
+    case 'addSessions': return imports.add(m.list)
+    case 'sessionsDone': return health.imported()
+    case 'sessions': return imports.summary()
+    case 'forgetSessions': await imports.forget(); return health.imported()
     case 'route': return route(m.route)
+    case 'swipe': return swipe(m.back)
     case 'haptic': return void (m.style === 'success' ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success) : m.style === 'soft' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync())
   }
 }
 
 function Shell() {
-  const web = useRef<WebView<object>>(null), route = useRef('home'), inset = useSafeAreaInsets(), [uri, setUri] = useState<string | null>(null), [error, setError] = useState<string | null>(null)
+  const web = useRef<WebView<object>>(null), route = useRef('home'), inset = useSafeAreaInsets(), [uri, setUri] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [back, setBack] = useState(true)
   const send = useCallback((m: Reply | Event) => { web.current?.injectJavaScript(`window.KonturReceive&&window.KonturReceive(${JSON.stringify(m)});true;`) }, [])
 
+  // Files that another app hands over wait until the page can take them
+  const files = useRef<{ ready: boolean; wait: PickedFile[] }>({ ready: false, wait: [] })
+  const hand = useCallback((l: PickedFile[]) => { const q = files.current; q.wait.push(...l); if (q.ready && q.wait.length) { send({ event: 'files', data: q.wait }); q.wait = [] } }, [send])
+  useEffect(() => {
+    const got = (url?: string | null) => { const f = url ? picked.received(url) : null; if (f) hand([f]) }
+    void Linking.getInitialURL().then(got, () => {}); const l = Linking.addEventListener('url', e => got(e.url)); return () => l.remove()
+  }, [hand])
   useEffect(() => { Asset.fromModule(ui).downloadAsync().then(a => setUri(a.localUri), e => setError(String(e?.message ?? e))) }, [])
   useEffect(() => health.onChange(async w => { try { send({ event: w, data: await health.status() }) } catch { /* the next event carries the state */ } }), [send])
   useEffect(() => {
@@ -89,14 +106,15 @@ function Shell() {
   const onMessage = async (e: WebViewMessageEvent) => {
     let m: Envelope
     try { m = JSON.parse(e.nativeEvent.data) } catch { return }
-    try { send({ id: m.id, ok: true, data: (await answer(m, r => { route.current = r })) ?? null }) } catch (x) { send({ id: m.id, ok: false, error: x instanceof Error ? x.message : String(x) }) }
+    if (m.type === 'ready') { files.current.ready = true; hand([]) }
+    try { send({ id: m.id, ok: true, data: (await answer(m, r => { route.current = r }, setBack)) ?? null }) } catch (x) { send({ id: m.id, ok: false, error: x instanceof Error ? x.message : String(x) }) }
   }
   if (error) return <View style={s.center}><Text style={s.text}>Kontur could not start: {error}</Text></View>
   if (!uri) return <View style={s.fill} />
   return <WebView<object> ref={web} source={{ uri }} style={s.fill} containerStyle={s.fill} originWhitelist={['file://*']} allowFileAccess domStorageEnabled javaScriptEnabled
     injectedJavaScriptBeforeContentLoaded={`window.KonturHost={platform:'${Platform.OS}'};document.documentElement.style.setProperty('--sat','${inset.top}px');document.documentElement.style.setProperty('--sab','${inset.bottom}px');true;`}
     onMessage={onMessage} overScrollMode="never" setBuiltInZoomControls={false} textZoom={100}
-    allowsBackForwardNavigationGestures contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf('/') + 1)} allowsLinkPreview={false} dataDetectorTypes="none" decelerationRate="normal" webviewDebuggingEnabled={__DEV__}
+    allowsBackForwardNavigationGestures={back} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf('/') + 1)} allowsLinkPreview={false} dataDetectorTypes="none" decelerationRate="normal" webviewDebuggingEnabled={__DEV__}
     onShouldStartLoadWithRequest={r => { if (r.url.startsWith('file:') && r.url.split('#')[0].endsWith(uri.slice(uri.lastIndexOf('/')))) return true; if (/^https:/.test(r.url)) void Linking.openURL(r.url); return false }}
     onRenderProcessGone={() => web.current?.reload()} onContentProcessDidTerminate={() => web.current?.reload()} />
 }

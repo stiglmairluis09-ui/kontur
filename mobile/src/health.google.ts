@@ -7,8 +7,9 @@
  * The first import starts with what you want to see: a year of nightly values in one request, then the
  * last three days, then the rest backwards.
  */
-import { addDays, CALC, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, mean, nums, RECORD_TYPES, summarizeDay, usualStill, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus, type Track } from '@core'
+import { addDays, CALC, dateKey, dayStartOf, emptyDay, HOUR, isImported, makeTrack, mean, nums, RECORD_TYPES, summarizeDay, usualStill, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus, type Track } from '@core'
 import * as db from './db'
+import * as imports from './imports'
 import { addDaily, assembleGoogleDay, emptyGoogle, NAME, parseTcx, SCOPE_OF, SCOPES, type DailyMap, type GoogleRange, type Point } from './google'
 import { cancel, Cancelled, NotAllowed, points, Refused, session, SignInExpired, tcx, windows } from './googleclient'
 
@@ -51,11 +52,17 @@ async function daily(scopes: string[], a: number, b: number): Promise<DailyMap> 
   return map
 }
 
+/**
+ * Whether a route is worth asking for. Google leaves the flag out when it does not know, so sessions that cover
+ * ground outdoors are asked for as well. A question without an answer is not repeated within an hour.
+ */
+const asked = new Map<string, number>()
+const gps = (p: Point) => !!p.dataPointName && (p.exercise?.exerciseMetadata?.hasGps ?? (/RUN|WALK|HIK|BIK|CYCL/.test(p.exercise?.exerciseType ?? '') && Number(p.exercise?.metricsSummary?.distanceMillimeters ?? 0) > 300_000))
 /** Fetches the routes that are not stored yet, four at a time. A refusal costs one route, a lost connection ends the sync. */
-const gps = (p: Point) => !!p.exercise?.exerciseMetadata?.hasGps && !!p.dataPointName
 async function routes(todo: Point[], have: Record<string, Track | null>) {
   const one = async (p: Point) => {
     const s = p.exercise!.interval!, a = Date.parse(s.startTime!), b = Date.parse(s.endTime!)
+    asked.set(p.dataPointName!, Date.now())
     try { const k = makeTrack(parseTcx(await tcx(p.dataPointName!)), a, b); if (k || Date.now() - b > 48 * HOUR) await db.saveTrack(p.dataPointName!, k); have[p.dataPointName!] = k } catch (e) { if (!(e instanceof Refused)) throw e }
   }
   for (let i = 0; i < todo.length; i += 4) await Promise.all(todo.slice(i, i + 4).map(one))
@@ -65,8 +72,9 @@ async function routes(todo: Point[], have: Record<string, Track | null>) {
 
 const maxHr = async () => Number((await db.getKv('maxHr')) ?? MAX_HR)
 /** Calculates days from their readings and stores them, oldest first, because each is measured against the ones before it */
-async function calculate(recs: DayRecords[], map: DailyMap, have: Record<string, Track | null>, now: number) {
-  if (!recs.length) return
+async function calculate(list: DayRecords[], map: DailyMap, own: Record<string, Track | null>, now: number) {
+  if (!list.length) return
+  const { days: recs, routes } = await imports.join(list), have = { ...own, ...routes }
   const top = await maxHr(), around = await db.factsBetween(addDays(recs[0].dayStart, -45), addDays(recs[recs.length - 1].dayStart, 45)), out: DayFacts[] = []
   const still = new Map(around.flatMap((f): [number, number][] => (f.v === CALC && f.stress?.still ? [[f.dayStart, f.stress.still]] : [])))
   for (const rec of recs) {
@@ -99,8 +107,8 @@ export function prepare(): Promise<void> {
 }
 /** Reads some days and stores them. They are on screen before their routes are fetched, which takes longer. */
 async function compute(scopes: string[], nights: DailyMap | Promise<DailyMap>, a: number, b: number) {
-  const now = Date.now(), [map, r] = await Promise.all([nights, read(scopes, a - 16 * HOUR, Math.min(b, Math.floor(now / 60_000) * 60_000))]); if (!answered && refused) throw new Error(refused)
-  const seen = JSON.parse((await db.getKv('seen')) ?? '{}') as Seen, recent = addDays(now, -KEEP), out = r.exercise.filter(p => gps(p) && Date.parse(p.exercise!.interval!.startTime!) >= a && Date.parse(p.exercise!.interval!.startTime!) < b), have = await db.tracksOf(out.map(p => p.dataPointName!)), todo = scopes.includes(SCOPES.location) ? out.filter(p => !(p.dataPointName! in have)) : []
+  const rev = imports.revision(), now = Date.now(), [map, r] = await Promise.all([nights, read(scopes, a - 16 * HOUR, Math.min(b, Math.floor(now / 60_000) * 60_000))]); if (!answered && refused) throw new Error(refused)
+  const seen = JSON.parse((await db.getKv('seen')) ?? '{}') as Seen, recent = addDays(now, -KEEP), out = r.exercise.filter(p => gps(p) && Date.parse(p.exercise!.interval!.startTime!) >= a && Date.parse(p.exercise!.interval!.startTime!) < b), have = await db.tracksOf(out.map(p => p.dataPointName!)), todo = scopes.includes(SCOPES.location) ? out.filter(p => !(p.dataPointName! in have) && Date.now() - (asked.get(p.dataPointName!) ?? 0) > HOUR) : []
   const save = async (only?: Set<string>) => {
     const recs: DayRecords[] = []
     for (let d = a; d < b && d <= now; d = addDays(d, 1)) {
@@ -111,6 +119,7 @@ async function compute(scopes: string[], nights: DailyMap | Promise<DailyMap>, a
   }
   await save(); await db.setKv('seen', JSON.stringify(seen))
   if (todo.length) { emit('changed'); await routes(todo, have); await save(new Set(todo.map(p => p.dataPointName!))) }
+  if (rev === imports.revision()) await imports.finished(a, b)
 }
 /** Nightly values of a whole year come in one answer and already give recovery. Days that are stored with more stay as they are. */
 async function outline(map: DailyMap, a: number, now: number) {
@@ -123,6 +132,33 @@ function note(seen: Seen, r: DayRecords) {
   put('SleepSession', end(r.sleep)?.end); put('HeartRate', end(r.hr)?.t); put('RestingHeartRate', end(r.rhr)?.t); put('HeartRateVariabilityRmssd', end(r.hrv)?.t ?? (n?.hrv != null ? wake : undefined)); put('RespiratoryRate', n?.rr != null ? wake : undefined); put('OxygenSaturation', n?.spo2 != null ? wake : undefined)
   put('Steps', end(r.steps)?.end); put('Distance', end(r.distanceKm)?.end); put('ActiveCaloriesBurned', end(r.activeKcal)?.end); put('TotalCaloriesBurned', end(r.totalKcal)?.end); put('ExerciseSession', end(r.workouts)?.end); put('SkinTemperature', end(r.skinTempDelta)?.t); put('BodyTemperature', end(r.bodyTemp)?.t); put('Weight', end(r.weight)?.t)
 }
+/** Older days that got a session from a file are read once more, so that its pulse and strain are right as well */
+async function reread(scopes: string[], limit: number, end: number) {
+  let left = (await imports.open()).filter(d => d >= limit && d < end); const total = left.length; if (!total) return
+  const map = JSON.parse((await db.getKv('daily')) ?? '{}') as DailyMap
+  while (left.length) {
+    const b = addDays(left[0], 1), a = Math.max(limit, addDays(b, -WINDOW)); progress = { done: total - left.length, total }; emit('status')
+    await compute(scopes, map, a, b); left = left.filter(d => d < a); emit('changed')
+  }
+  progress = null
+}
+/**
+ * Until version 0.3 Kontur did not ask for a route when Google left open whether there is one. This makes up for it
+ * once, newest run first, and gives up when a dozen of them have none. Days with a new route are read again.
+ */
+async function missed(scopes: string[], limit: number) {
+  if (!scopes.includes(SCOPES.location) || (await db.getKv('missed'))) return
+  const l = (await db.allFacts()).filter(f => f.dayStart >= limit).flatMap(f => f.workouts.flatMap(w => (!w.route && !isImported(w.id) && (w.distanceKm ?? 0) > 0.3 && /run|ride|hike/i.test(w.type) && !/indoor|treadmill/i.test(w.type) ? [{ day: f.dayStart, p: { dataPointName: w.id, exercise: { interval: { startTime: iso(w.start), endTime: iso(w.end) } } } as Point }] : []))).reverse()
+  const have = await db.tracksOf(l.map(q => q.p.dataPointName!)), todo = l.map(q => q.p).filter(p => !(p.dataPointName! in have)), found = () => l.filter(q => have[q.p.dataPointName!]).map(q => q.day)
+  for (let i = 0; i < todo.length && (i < 12 || found().length); i += 4) await routes(todo.slice(i, i + 4), have)
+  await imports.redo(found()); await db.setKv('missed', '1')
+}
+/** Sessions from files came or went. What is on this phone changes at once, the rest with the sync that follows. */
+export async function imported() {
+  await halt(); const days = await imports.open(), raw = new Set(await db.rawDates()), near = days.filter(d => raw.has(dateKey(d)))
+  await imports.patch(days.filter(d => !raw.has(dateKey(d))), await maxHr()); if (near.length) { await again(); for (const d of near) await imports.finished(d, addDays(d, 1)) }
+  emit('changed'); void sync()
+}
 async function run() {
   await prepare(); if (await db.getKv('paused')) return
   const s = await session(); if (!s) return
@@ -133,7 +169,7 @@ async function run() {
     // Trackers deliver late when they were not near the phone
     const age = async (k: string) => (today - Number((await db.getKv(k)) ?? 0)) / 86_400_000, back = (await age('week')) >= 7 ? 28 : (await age('day')) >= 1 ? 7 : 1, a = Math.max(addDays(today, -back), Math.min(Number(from), today))
     await compute(s.scopes, daily(s.scopes, a, end), a, end)
-    if (back >= 7) { await db.setKv('day', String(today)); await db.keepTracks(new Set((await db.allFacts()).flatMap(f => f.workouts.map(w => w.id)))) }
+    if (back >= 7) { await db.setKv('day', String(today)); await db.keepTracks(new Set((await db.allFacts()).flatMap(f => f.workouts.flatMap(w => [w.id, w.also ?? w.id])))) }
     if (back === 28) await db.setKv('week', String(today))
     emit('changed')
   }
@@ -145,11 +181,11 @@ async function run() {
       const a = Math.max(limit, addDays(b, -n)); progress = { done: done(b), total: YEAR }
       await compute(s.scopes, map, a, b); await db.setKv('from', String(a)); b = a; progress = { done: done(b), total: YEAR }; emit('changed')
     }
-    if (!from) { await db.setKv('day', String(today)); await db.setKv('week', String(today)) }
+    if (!from) for (const k of ['day', 'week', 'missed']) await db.setKv(k, String(today))
     // The newest days came first, before Kontur knew what is usual for you
     await again()
   }
-  await db.pruneRaw(dateKey(addDays(today, -KEEP))); await db.setKv('lastSync', String(Date.now()))
+  await missed(s.scopes, limit); await reread(s.scopes, limit, end); await db.pruneRaw(dateKey(addDays(today, -KEEP))); await db.setKv('lastSync', String(Date.now()))
 }
 const lost = (e: unknown) => /network request failed|network connection was lost|failed to fetch|offline/i.test(e instanceof Error ? e.message : String(e))
 /** A request that was cut off while the app was asleep deserves a second try before anyone hears of it */
@@ -164,19 +200,19 @@ export async function halt() { cancel(); await running }
 /* ---------- Read access for the UI ---------- */
 
 export async function facts(): Promise<DayFacts[]> {
-  const list = await db.allFacts(), first = list.find(f => f.sleep || f.hrLast || f.steps !== null || f.rhr !== null || f.hrv !== null || f.weight !== null); if (!first) return []
+  const list = await db.allFacts(), first = list.find(f => f.sleep || f.hrLast || f.steps !== null || f.rhr !== null || f.hrv !== null || f.weight !== null || f.workouts.length); if (!first) return []
   const now = Date.now(), by = new Map(list.map(f => [f.dayStart, f])), out: DayFacts[] = []
   for (let t = first.dayStart; t <= now; t = addDays(t, 1)) out.push(by.get(t) ?? summarizeDay(emptyDay(t), { rhr: null, hrv: null, maxHr: MAX_HR }, now))
   return out
 }
 /** Readings that are already on this phone */
-export const stored = (date: string) => db.loadRaw(date)
+export async function stored(date: string) { const r = await db.loadRaw(date); return r && imports.joined(r) }
 export async function records(date: string): Promise<DayRecords> {
-  const kept = await db.loadRaw(date); if (kept) return kept
+  const kept = await stored(date); if (kept) return kept
   const s = await session(), [y, m, d] = date.split('-').map(Number), a = new Date(y, m - 1, d).getTime(), b = addDays(a, 1)
-  return s?.refresh ? assembleGoogleDay(a, b, date, await read(s.scopes, a - 16 * HOUR, Math.min(b, Math.floor(Date.now() / 60_000) * 60_000)), JSON.parse((await db.getKv('daily')) ?? '{}')) : emptyDay(a)
+  return imports.joined(s?.refresh ? assembleGoogleDay(a, b, date, await read(s.scopes, a - 16 * HOUR, Math.min(b, Math.floor(Date.now() / 60_000) * 60_000)), JSON.parse((await db.getKv('daily')) ?? '{}')) : emptyDay(a))
 }
-export async function track(_: string, id: string) { return (await db.tracksOf([id]))[id] ?? null }
+export async function track(_: string, id: string) { return (await imports.trackOf(id)) ?? (await db.tracksOf([id]))[id] ?? null }
 export async function setMaxHr(v: number) { await db.setKv('maxHr', String(Math.round(v))); await halt(); await db.setKv('calc', null); void sync() }
 export async function resume() { await db.setKv('paused', null) }
 export async function wipe() { await halt(); await db.wipe(); await db.setKv('backend', 'google'); await db.setKv('paused', '1'); state = 'idle'; lastError = null; emit('changed') }
@@ -184,7 +220,8 @@ export async function exportAll(journal: JournalDay[]) {
   const list = await facts(), s = await session(), map = JSON.parse((await db.getKv('daily')) ?? '{}') as DailyMap, days: DayRecords[] = []
   if (!s?.refresh) throw new SignInExpired()
   for (let i = 0; i < list.length; i += WINDOW) { const p = list.slice(i, i + WINDOW), z = addDays(p[p.length - 1].dayStart, 1), r = await read(s.scopes, p[0].dayStart - 16 * HOUR, Math.min(z, Math.floor(Date.now() / 60_000) * 60_000)); for (const f of p) days.push(assembleGoogleDay(f.dayStart, addDays(f.dayStart, 1), f.date, r, map)) }
-  return writeExport({ maxHr: Number((await db.getKv('maxHr')) ?? MAX_HR), hrv: 'rmssd', days, tracks: await db.routesIn(days), journal })
+  const own = await db.routesIn(days), all = await imports.join(days)
+  return writeExport({ maxHr: Number((await db.getKv('maxHr')) ?? MAX_HR), hrv: 'rmssd', days: all.days, tracks: { ...own, ...imports.present(all.routes) }, journal })
 }
-export const reset = () => { state = 'idle'; lastError = null }
+export const reset = () => { state = 'idle'; lastError = null; asked.clear() }
 export const announce = () => emit('changed')

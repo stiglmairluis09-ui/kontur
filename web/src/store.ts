@@ -1,5 +1,6 @@
-import { dayStartOf, FileSource, hasNative, latestIndex, METRICS, nativePlatform, NativeSource, openIndex, parseExport, planNight, scoreDays, stressBins, trainingOptions, type Day, type DayFacts, type DayRecords, type Goals, type HealthSource, type JournalDay, type MetricKey, type RecordType, type SourceStatus, type StressBin, type Track } from '@core'
+import { addDays, dayStartOf, FileSource, hasNative, latestIndex, METRICS, nativePlatform, NativeSource, openIndex, parseExport, planNight, scoreDays, stressBins, trainingOptions, type PickedFile, type Stored, type Day, type DayFacts, type DayRecords, type Goals, type HealthSource, type JournalDay, type MetricKey, type RecordType, type SourceStatus, type StressBin, type Track } from '@core'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { readSessions, type Outcome } from './files'
 import { DemoSource, type Scenario } from './sample/demo'
 
 export interface Settings { name: string; hour12: boolean | null; goals: Goals; maxHr: number; motion: boolean; haptics: boolean
@@ -27,13 +28,16 @@ export interface State {
   at: string | null
   /** State of the phone's own source, also while sample data is shown */
   phone: SourceStatus | null
+  /** Sessions from files: what is stored, and how the last import went */
+  stored: Stored | null
+  files: { busy: boolean; done: number; all: number; out: (Outcome & { added: number; known: number }) | null; error: string | null } | null
 }
 
 class Store {
   source: HealthSource | null = null
   /** The bridge to the app around this page. Null in a browser. */
   phone: NativeSource | null = null
-  state: State = { phase: 'loading', progress: 0, error: null, days: [], status: null, settings: load(), now: Date.now(), rev: 0, scenario: 'typical', journal: [], at: null, phone: null }
+  state: State = { phase: 'loading', progress: 0, error: null, days: [], status: null, settings: load(), now: Date.now(), rev: 0, scenario: 'typical', journal: [], at: null, phone: null, stored: null, files: null }
   private wait: ReturnType<typeof setTimeout> | undefined; private tick: ReturnType<typeof setInterval> | undefined
   private subs = new Set<() => void>(); private off = () => {}; private cache = new Map<string, Promise<DayRecords | null>>(); private seen: DayFacts[] | null = null
   get = () => this.state
@@ -45,6 +49,7 @@ class Store {
     try {
       if (hasNative() && !this.phone) {
         const p = new NativeSource(); await p.init(); this.phone = p; p.subscribe(() => this.set({ phone: p.status() })); this.set({ phone: p.status() })
+        p.onFiles = l => { go('settings-strava'); void this.readFiles(l) }; void this.count()
         if (p.prefs) { try { this.set({ settings: merge(JSON.parse(p.prefs)) }) } catch { /* unreadable settings: keep the defaults */ } } else this.keep()
       }
       await this.use(this.phone && !this.state.settings.sample ? this.phone : this.demo())
@@ -107,8 +112,38 @@ class Store {
   async own() { this.settings({ sample: false }); if (this.phone && this.source !== this.phone) await this.use(this.phone) }
   async sample() { this.settings({ sample: true }); await this.use(this.demo()) }
   async importFile(text: string) { await this.use(new FileSource(parseExport(text), this.state.settings.maxHr)) }
+  /* ---------- Sessions from files ---------- */
+
+  private queue: PickedFile[] = []; private halted = false
+  private async count() { const stored = await this.phone?.call<Stored>({ type: 'sessions' }).catch(() => null); if (stored) this.set({ stored }) }
+  async chooseFiles() {
+    try { const l = await this.phone!.call<PickedFile[]>({ type: 'pickFiles' }); if (l.length) await this.readFiles(l) } catch (e) { this.set({ files: { busy: false, done: 0, all: 0, out: null, error: e instanceof Error ? e.message : 'The files could not be opened.' } }) }
+  }
+  stopFiles() { this.halted = true; this.queue.length = 0 }
+  /** Files that arrive while others are being read wait for their turn */
+  async readFiles(l: PickedFile[]) {
+    this.queue.push(...l); if (this.state.files?.busy) return
+    const p = this.phone!; let error: string | null = null, all: PickedFile[] = []; const out = { sessions: 0, added: 0, known: 0, old: 0, empty: 0, broken: 0, reason: null as string | null }
+    this.halted = false; this.set({ files: { busy: true, done: 0, all: 0, out: null, error } })
+    try {
+      while (this.queue.length) {
+        const part = this.queue.splice(0); all = [...all, ...part]
+        const o = await readSessions({
+          files: part.map(q => ({ name: q.name, size: q.size, read: (a, b) => p.readFile(q.file, a, b) })), since: addDays(dayStartOf(Date.now()), -364), stop: () => this.halted, onStep: (done, n) => this.set({ files: { busy: true, done, all: n, out: null, error } }),
+          keep: async list => { const r = await p.call<{ added: number; known: number }>({ type: 'addSessions', list }); out.added += r.added; out.known += r.known },
+        })
+        out.sessions += o.sessions; out.old += o.old; out.empty += o.empty; out.broken += o.broken; out.reason ??= o.reason
+      }
+    } catch (e) { error = e instanceof Error ? e.message : String(e) }
+    // Whatever arrived counts, even if the rest failed
+    if (out.sessions) await p.call({ type: 'sessionsDone' }).catch(e => { error ??= String(e?.message ?? e) })
+    void p.call({ type: 'dropFiles', files: all.map(q => q.file) }).catch(() => {}); await this.count()
+    this.set({ files: { busy: false, done: 0, all: 0, out, error } }); haptic(out.added ? 'success' : 'soft')
+  }
+  async forgetFiles() { await this.phone!.call({ type: 'forgetSessions' }); this.set({ files: null }); await this.count(); haptic('success') }
+
   /** Deletes everything in the app, journal and settings included. Your health data itself stays where it is. */
-  async wipe() { await this.phone?.wipe(); this.set({ journal: [], settings: DEFAULTS, at: null }); this.keep() }
+  async wipe() { await this.phone?.wipe(); this.set({ journal: [], settings: DEFAULTS, at: null, files: null }); this.keep(); await this.count() }
 }
 export const store = new Store()
 export { hasNative }

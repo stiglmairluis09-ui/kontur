@@ -55,7 +55,7 @@ export function App() {
 function Quick({ open, close }: { open: boolean; close: () => void }) {
   const { status } = useStore(), run = status?.sync === 'syncing'
   return <Sheet open={open} close={close} title="What would you like to do?"><ul className="list quick">
-    {([['journal', IcJournal, 'Note something', 'Late meal, sauna, a bad day: see what it does to you'], ['plan', IcPlan, 'Plan tonight', 'Bedtime, alarm and the training that still fits'], ['breathe', IcBreath, 'Breathe slowly', 'Two minutes to settle down']] as const).map(([k, Ic, a, b]) => <li key={k}><a href={`#${k}`} onClick={() => { haptic(); close() }}><span className="ico"><Ic /></span><span><b>{a}</b><small>{b}</small></span><Chev /></a></li>)}
+    {([['journal', IcJournal, 'Note something', 'Late meal, sauna, a bad day: see what it does to you'], ['plan', IcPlan, 'Plan tonight', 'Bedtime, alarm and the training that still fits'], ['breathe', IcBreath, 'Breathe slowly', 'Two minutes to settle down'], ['settings-strava', IcActivity, 'Bring in a run', 'From Strava, or any GPX, TCX or FIT file']] as const).map(([k, Ic, a, b]) => <li key={k}><a href={`#${k}`} onClick={() => { haptic(); close() }}><span className="ico"><Ic /></span><span><b>{a}</b><small>{b}</small></span><Chev /></a></li>)}
     <li><button disabled={run} onClick={() => { haptic(); void store.sync()?.catch(() => {}); close() }}><span className="ico"><IcSync /></span><span><b>{run ? 'Updating' : 'Update now'}</b><small>Look for new data from your watch</small></span></button></li></ul></Sheet>
 }
 function Sweep() { const { status, rev } = useStore(), { engine } = useStage(); useEffect(() => { if (status?.sync === 'syncing') engine?.sweep() }, [status?.sync, rev]); return null }

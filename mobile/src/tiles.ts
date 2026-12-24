@@ -6,7 +6,7 @@
 import { fetch } from 'expo/fetch'
 import { Directory, File, Paths } from 'expo-file-system'
 
-const INDEX = 'https://tiles.openfreemap.org/planet', MOST = 400, WHO = { 'User-Agent': 'Kontur/0.3 (app.kontur.health)' }
+const INDEX = 'https://tiles.openfreemap.org/planet', MOST = 400, WHO = { 'User-Agent': 'Kontur/0.4 (app.kontur.health)' }
 const dir = () => new Directory(Paths.cache, 'tiles')
 let template: Promise<string> | null = null, tidy = false
 

@@ -26,7 +26,9 @@ vi.mock('react-native-health-connect', () => ({
 }))
 vi.mock('../mobile/src/db', () => import('./stubs/memdb'))
 import * as health from '../mobile/src/health.android'
-import { addDays, CALC, dateKey, dayStartOf, parseExport } from '../core/index'
+import { addDays, CALC, dateKey, dayStartOf, makeTrack, parseExport, type ImportedSession } from '../core/index'
+import * as imports from '../mobile/src/imports'
+import * as journal from '../mobile/src/journal'
 import { line, mem, wipe } from './stubs/memdb'
 
 const today = dayStartOf(Date.now()), step = (id: string, daysAgo: number, count: number) => { const s = addDays(today, -daysAgo); return { startTime: new Date(s).toISOString(), endTime: new Date(s + 60_000).toISOString(), count, metadata: { id, dataOrigin: 'watch' } } }
@@ -90,5 +92,13 @@ describe('routes', () => {
   it('leaves pauses out of the duration', async () => {
     const r = run('a', 1, 'NO_DATA'), t = Date.parse(r.startTime); r.segments = [{ segmentType: 39, startTime: new Date(t + 600_000).toISOString(), endTime: new Date(t + 900_000).toISOString(), repetitions: 0 }] as never[]
     hc.records.set('ExerciseSession', [r]); hc.granted.add('ExerciseSession'); await health.sync(); expect(session(1).movingSec).toBe(25 * 60); expect(session(1).route).toBeUndefined()
+  })
+})
+
+describe('sessions from files with Health Connect', () => {
+  it('joins them at once and gives the days back', async () => {
+    const at = addDays(today, -5) + 8 * 3_600_000, file: ImportedSession = { id: `own-${at / 1000}`, type: 'Run', name: 'Park', start: at, end: at + 1_800_000, distanceKm: 6, climbM: null, activeSec: null, kcal: null, source: 'Strava', hr: [], track: makeTrack(line(at, 30, 6), at, at + 1_800_000) }, day = () => mem.facts.get(dateKey(addDays(today, -5)))
+    hc.records.set('Steps', [step('a', 5, 500)]); hc.granted.add('Steps'); await health.sync(); await imports.add([file]); await health.imported(); expect(day()).toMatchObject({ steps: 500, workouts: [{ name: 'Park', route: 'yes' }] }); expect((await health.records(dateKey(addDays(today, -5)))).workouts[0].name).toBe('Park'); expect((await health.track('', file.id, false))!.t.length).toBeGreaterThan(300)
+    await health.setMaxHr(180); expect(day().workouts[0].name).toBe('Park'); expect(Object.keys(parseExport(await health.exportAll([])).tracks!)).toEqual([file.id]); await imports.forget(); await health.imported(); expect(day()).toMatchObject({ steps: 500, workouts: [] }); await journal.wipe()
   })
 })

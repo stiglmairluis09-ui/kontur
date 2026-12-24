@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kontur",
     "slug": "kontur",
-    "version": "0.3.2",
+    "version": "0.4.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#000000",
@@ -13,7 +13,7 @@
     ],
     "android": {
       "package": "app.kontur.health",
-      "versionCode": 5,
+      "versionCode": 6,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive.png",
@@ -87,8 +87,72 @@
     ],
     "ios": {
       "bundleIdentifier": "app.kontur.health",
-      "buildNumber": "5",
-      "supportsTablet": true
+      "buildNumber": "6",
+      "supportsTablet": true,
+      "infoPlist": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Recorded activity",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "com.topografix.gpx",
+              "com.garmin.tcx",
+              "com.garmin.fit",
+              "public.zip-archive",
+              "org.gnu.gnu-zip-archive"
+            ]
+          }
+        ],
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "com.topografix.gpx",
+            "UTTypeDescription": "GPX activity",
+            "UTTypeConformsTo": [
+              "public.xml"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "gpx"
+              ],
+              "public.mime-type": [
+                "application/gpx+xml"
+              ]
+            }
+          },
+          {
+            "UTTypeIdentifier": "com.garmin.tcx",
+            "UTTypeDescription": "TCX activity",
+            "UTTypeConformsTo": [
+              "public.xml"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "tcx"
+              ],
+              "public.mime-type": [
+                "application/vnd.garmin.tcx+xml"
+              ]
+            }
+          },
+          {
+            "UTTypeIdentifier": "com.garmin.fit",
+            "UTTypeDescription": "FIT activity",
+            "UTTypeConformsTo": [
+              "public.data"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "fit"
+              ],
+              "public.mime-type": [
+                "application/vnd.ant.fit"
+              ]
+            }
+          }
+        ],
+        "LSSupportsOpeningDocumentsInPlace": false
+      }
     }
   }
 }

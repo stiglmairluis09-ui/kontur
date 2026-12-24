@@ -2,6 +2,8 @@
 import type { DayFacts, DayRecords, RecordType, Track } from '../../core/index'
 import type * as Real from '../../mobile/src/db'
 import type { Rec } from '../../mobile/src/map'
+import type { SQLiteDatabase } from '../../mobile/node_modules/expo-sqlite'
+import { openNode } from './sqlnode'
 
 export const mem = { kv: new Map<string, string>(), rec: new Map<string, Rec>(), facts: new Map<string, any>(), tracks: new Map<string, Track | null>() }
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
@@ -30,6 +32,10 @@ export const loadRaw = async (d: string) => JSON.parse(mem.kv.get(`raw:${d}`) ??
 export const rawDates = async () => [...mem.kv.keys()].filter(k => k.startsWith('raw:')).map(k => k.slice(4)).sort()
 export const pruneRaw = async (b: string) => { for (const k of [...mem.kv.keys()]) if (k.startsWith('raw:') && k < `raw:${b}`) mem.kv.delete(k) }
 export const wipe = async () => { mem.kv.clear(); mem.rec.clear(); mem.facts.clear(); mem.tracks.clear() }
+
+/** Notes and sessions from files have a database of their own, which stays when this one is emptied */
+const files = new Map<string, SQLiteDatabase>()
+export const openEncrypted = async (o: { name: string; tables: string }) => { const d = files.get(o.name) ?? openNode(o.tables); files.set(o.name, d); return d }
 
 type Fits<T extends Omit<typeof Real, 'openEncrypted'>> = T
 export type Same = Fits<typeof import('./memdb')>

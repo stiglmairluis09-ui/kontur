@@ -49,6 +49,18 @@ Kontur liest die GPS-Punkte einer Einheit einmal, wirft ungenaue Punkte und Spr�
 
 Die Karte zeichnet Kontur selbst (`web/src/map/`). Ohne weitere Freigabe siehst du nur deine Strecke. Mit „Show streets" lädt die App Straßen und Wege von [OpenFreeMap](https://openfreemap.org), einem freien Dienst ohne Konto und Schlüssel. Dessen Server sieht, welches Gebiet du ansiehst, aber weder die Strecke noch andere Daten. Geladene Kacheln bleiben im Zwischenspeicher.
 
+Ein Tippen auf die Karte öffnet sie in groß. Dort lädt sie beim Verschieben und Zoomen die Straßen für den neuen Ausschnitt nach. Grobe Kacheln der Umgebung kommen zuerst und bleiben sichtbar, bis die genauen da sind. Fehlt eine, versucht Kontur es dreimal von selbst und bietet dann einen neuen Versuch an.
+
+Sagt Google bei einer Einheit im Freien nicht, ob es eine Strecke gibt, fragt Kontur trotzdem danach. Hat eine Einheit keine Karte, nennt ihre Seite den Grund.
+
+## Einheiten aus Dateien
+
+Unter More, „Runs from Strava" liest Kontur GPX-, TCX- und FIT-Dateien und das ZIP-Archiv, das Strava auf Wunsch schickt ([Anleitung](strava.md)). Welche Art Datei es ist, erkennt es am Inhalt (`core/recording.ts`). Ein Archiv liest die Oberfläche in Stücken und entpackt nur, was sie braucht (`web/src/files.ts`), deshalb darf es größer sein als der Speicher.
+
+Zwei Aufzeichnungen gelten als dieselbe Einheit, wenn sie sich über mindestens die Hälfte der längeren überschneiden (`core/imports.ts`). Dann liefert die Datei Strecke, Name, Distanz und Höhenmeter, die Uhr die Energie, und der Puls kommt von dort, wo er dichter gemessen ist.
+
+Keine Gesundheitsquelle kann diese Einheiten noch einmal liefern. Sie liegen deshalb verschlüsselt neben dem Tagebuch, bleiben beim Wechsel der Quelle erhalten und verschwinden mit „Delete all data in Kontur" (`mobile/src/imports.ts`). Alte Tage zeigen die Einheit sofort, ihren Strain rechnet Kontur neu, sobald der nächste Sync die Messwerte dieses Tages gelesen hat.
+
 ## Tagebuch
 
 Verglichen wird der Morgen nach einem Tag mit und ohne die Notiz, jeweils als Abstand zu deinem eigenen gleitenden Mittel. So zählt langsamer Fortschritt nicht als Wirkung. Kontur nennt einen Unterschied erst klar, wenn der Zufall ihn kaum erklärt (p < 0,005), und braucht mindestens fünf Tage mit und fünf ohne. Einiges erkennt es ohne Notiz, zum Beispiel spätes Training. Die Einträge und die Einstellungen liegen in einer eigenen verschlüsselten Datei, denn sie lassen sich nicht neu berechnen.

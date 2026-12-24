@@ -4,16 +4,17 @@ import { useRef, useState, type ReactNode } from 'react'
 import { ago } from '../day'
 import { type Scenario } from '../sample/demo'
 import { date, dur, go, grp, haptic, hub, isNative, onIphone, store, time, useStore } from '../store'
-import { Bar, Chev, Empty, Head, IcBreath, IcDisplay, IcGoal, IcInfo, IcJournal, IcLock, IcPlan, IcReport, IcSource, Seg } from '../ui'
+import { Files } from './Files'
+import { Bar, Chev, Empty, Head, IcActivity, IcBreath, IcDisplay, IcGoal, IcInfo, IcJournal, IcLock, IcPlan, IcReport, IcSource, Seg } from '../ui'
 
 declare const __VERSION__: string
 const Item = ({ to, icon, title, text }: { to: string; icon: ReactNode; title: string; text: string }) => <li><a href={`#${to}`}><span className="ico">{icon}</span><span><b>{title}</b><small>{text}</small></span><Chev /></a></li>
 export function More() {
-  const { status, settings: s, days, now } = useStore(), n = streakOf(days), demo = status?.kind === 'demo', name = s.name || (demo ? 'Mika' : 'You'), who = status?.google?.signedIn ? status.google.account : null
+  const { status, settings: s, days, now, stored } = useStore(), n = streakOf(days), demo = status?.kind === 'demo', name = s.name || (demo ? 'Mika' : 'You'), who = status?.google?.signedIn ? status.google.account : null
   const from = demo ? 'Sample data' : status?.kind === 'file' ? 'Imported file' : `${hub()}${status?.lastSync ? `, updated ${ago(now - status.lastSync) === 'Now' ? 'just now' : `${ago(now - status.lastSync)} ago`}` : ''}`
   return <><header className="top me"><span className="avatar big">{name[0].toUpperCase()}</span><div><h1>{name}</h1><p>{n > 1 ? `${n} days of data in a row` : 'Your first day'}</p></div></header>
     <div className="cols"><div><ul className="list card"><Item to="week" icon={<IcReport />} title="Your week" text="Averages, balance, sleep and training" /><Item to="journal" icon={<IcJournal />} title="Journal" text="What you did, and what it does to you" /><Item to="plan" icon={<IcPlan />} title="Tonight" text="Bedtime, alarm and the training that still fits" /><Item to="breathe" icon={<IcBreath />} title="Slow breathing" text="Two minutes to settle down" /></ul></div>
-    <div><section className="first"><Head title="Settings" /><ul className="list card"><Item to="settings-source" icon={<IcSource />} title="Data source" text={who ?? from} /><Item to="settings-goals" icon={<IcGoal />} title="You and your goals" text={`${dur(s.goals.sleepMin)} of sleep, ${grp(s.goals.steps)} steps`} /><Item to="settings-display" icon={<IcDisplay />} title="Display" text="Clock, animation, vibration" /><Item to="settings-privacy" icon={<IcLock />} title="Your data" text="Export, delete, privacy" /><Item to="settings-scores" icon={<IcInfo />} title="How scores are calculated" text="Sleep, recovery, strain and stress" /></ul><p className="note">Kontur {__VERSION__}</p></section></div></div></>
+    <div><section className="first"><Head title="Settings" /><ul className="list card"><Item to="settings-source" icon={<IcSource />} title="Data source" text={who ?? from} /><Item to="settings-strava" icon={<IcActivity />} title="Runs from Strava" text={stored?.count ? `${grp(stored.count)} ${stored.count === 1 ? 'session' : 'sessions'} brought in` : 'Bring them in with their routes'} /><Item to="settings-goals" icon={<IcGoal />} title="You and your goals" text={`${dur(s.goals.sleepMin)} of sleep, ${grp(s.goals.steps)} steps`} /><Item to="settings-display" icon={<IcDisplay />} title="Display" text="Clock, animation, vibration" /><Item to="settings-privacy" icon={<IcLock />} title="Your data" text="Export, delete, privacy" /><Item to="settings-scores" icon={<IcInfo />} title="How scores are calculated" text="Sleep, recovery, strain and stress" /></ul><p className="note">Kontur {__VERSION__}</p></section></div></div></>
 }
 
 const TYPES: [RecordType, string, string][] = [
@@ -23,6 +24,7 @@ const TYPES: [RecordType, string, string][] = [
 
 export function Settings({ page, onConnect }: { page: string; onConnect: () => void }) {
   if (page === 'source') return <Source onConnect={onConnect} />
+  if (page === 'strava') return <Files />
   if (page === 'goals') return <Goals />
   if (page === 'display') return <Display />
   if (page === 'privacy') return <Privacy />

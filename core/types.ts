@@ -29,6 +29,10 @@ export interface Workout {
   activeSec?: number | null
   /** 'yes' when a GPS route can be read, 'ask' when the phone wants your consent for it first */
   route?: 'yes' | 'ask'
+  /** The name you gave it yourself, for sessions from a file */
+  name?: string | null
+  /** The session of the health source that a session from a file was joined with */
+  also?: string
 }
 /** GPS points of one session, a few seconds apart. The arrays run in parallel. */
 export interface Track { t: number[]; lat: number[]; lon: number[]; alt: number[] | null }
@@ -179,7 +183,7 @@ export interface SourceStatus {
   /** Apple Health never tells an app whether reading was allowed. `granted` then only means "asked for". */
   grantsHidden?: boolean
   /** Google Health on iPhone: whether this copy can open the Google sign-in, and who is signed in */
-  google?: { ready: boolean; signedIn: boolean; account: string | null }
+  google?: { ready: boolean; signedIn: boolean; account: string | null; /** Whether you allowed GPS routes */ routes?: boolean }
   /** Days read so far while older history is still being imported */
   progress?: { done: number; total: number } | null
 }

@@ -13,6 +13,7 @@ import { addDays, CALC, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, RECORD_T
 import { FeatureStatus, getChanges, getFeatureStatus, getGrantedPermissions, getSdkStatus, HealthConnectFeature, initialize, openHealthConnectSettings, readRecord, readRecords, requestExerciseRoute, requestPermission, SdkAvailabilityStatus, type HealthConnectRecordResult } from 'react-native-health-connect'
 import { PermissionsAndroid, Platform } from 'react-native'
 import * as db from './db'
+import * as imports from './imports'
 import { appName, assembleDay, mapRecord, routePoints, type Rec } from './map'
 
 const WINDOW_DAYS = 14, YEAR = 366, MONTH = 30
@@ -134,10 +135,13 @@ async function compute(days: Set<number>) {
   for (const d of [...days].filter(t => t <= now).sort((a, b) => a - b)) await db.saveFacts(await summarize(d, maxHr, now))
 }
 async function summarize(d: number, maxHr: number, now: number) {
-  const prev = await db.factsBefore(d, 21), r = await dayRecords(d)
-  return summarizeDay(r, refOf(prev, maxHr), now, await db.tracksOf(r.workouts.map(w => w.id)))
+  const prev = await db.factsBefore(d, 21), { days: [r], routes } = await imports.join([await ownRecords(d)])
+  return summarizeDay(r, refOf(prev, maxHr), now, { ...(await db.tracksOf(r.workouts.map(w => w.id))), ...routes })
 }
-async function dayRecords(d: number): Promise<DayRecords> { const end = addDays(d, 1); return assembleDay(d, end, dateKey(d), await db.recordsBetween(d - 16 * HOUR, end)) }
+async function ownRecords(d: number): Promise<DayRecords> { const end = addDays(d, 1); return assembleDay(d, end, dateKey(d), await db.recordsBetween(d - 16 * HOUR, end)) }
+const dayRecords = async (d: number) => imports.joined(await ownRecords(d))
+/** Sessions from files came or went. All readings are on this phone, so their days are calculated again at once. */
+export async function imported() { await running; const days = await imports.open(); await compute(new Set(days)); await imports.finished(0); emit('changed') }
 
 async function run() {
   await prepare(); if ((await db.getKv('calc')) === 'rest') { await recompute(); await db.setKv('calc', String(CALC)); emit('changed') }
@@ -179,7 +183,7 @@ async function allRoutes(days: Set<number>) {
 }
 /** `ask` opens the dialog of Health Connect, which offers this route or all routes. */
 export async function track(_: string, id: string, ask: boolean): Promise<Track | null> {
-  const own = (await db.tracksOf([id]))[id]; if (own || !ask) return own ?? null
+  const own = (await imports.trackOf(id)) ?? (await db.tracksOf([id]))[id]; if (own || !ask) return own ?? null
   const [s] = await db.findRecords([id]); if (!s) return null
   const l = await requestExerciseRoute(id).catch(e => { throw /denied/i.test(String(e?.message ?? e)) ? new Error('You did not allow this route.') : e })
   const k = makeTrack(routePoints(l), s.start, s.end); await db.saveTrack(id, k)
@@ -193,7 +197,7 @@ export async function track(_: string, id: string, ask: boolean): Promise<Track 
 
 export async function facts(): Promise<DayFacts[]> {
   const list = await db.allFacts(), out: DayFacts[] = []
-  if (!list.length || !(await db.firstRecordAt())) return []
+  if (!list.length || (!(await db.firstRecordAt()) && !list.some(f => f.workouts.length))) return []
   const now = Date.now(), by = new Map(list.map(f => [f.dayStart, f])), blank = (t: number) => summarizeDay(emptyDay(t), { rhr: null, hrv: null, maxHr: 188 }, now)
   for (let t = list[0].dayStart; t <= now; t = addDays(t, 1)) out.push(by.get(t) ?? blank(t))
   return out
@@ -205,6 +209,6 @@ export async function wipe() { await running; await db.wipe(); await db.setKv('p
 export async function exportAll(journal: JournalDay[]) {
   const f = await facts(), days: DayRecords[] = []
   for (const d of f) days.push(await dayRecords(d.dayStart))
-  return writeExport({ maxHr: Number((await db.getKv('maxHr')) ?? 188), hrv: 'rmssd', days, tracks: await db.routesIn(days), journal })
+  return writeExport({ maxHr: Number((await db.getKv('maxHr')) ?? 188), hrv: 'rmssd', days, tracks: { ...(await db.routesIn(days)), ...imports.present((await imports.join(days)).routes) }, journal })
 }
 export async function resume() { await db.setKv('paused', null) }

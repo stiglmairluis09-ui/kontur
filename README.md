@@ -21,7 +21,8 @@ The pictures show sample data, no real person.
 - **Sleep, recovery and strain** as three rings. Each opens a page with what shaped the score and how it develops over a week, a month or a year.
 - **Strain** in per cent, from the time in your heart-rate zones, with training and everyday movement kept apart and a target that follows your recovery.
 - **Stress** through the day and the night, measured against what is usual for you and paused while you train.
-- **Sessions** with route, pace, heart rate, height and splits.
+- **Sessions** with route, pace, heart rate, height and splits, on a map you can move and zoom.
+- **Runs from Strava**: bring in the archive or single files that Strava gives you, or any other GPX, TCX or FIT file. Kontur joins them with what your watch recorded.
 - **Planning and journal**: when to go to bed tonight, which training still fits, and what late meals or alcohol do to your next morning.
 
 Missing values stay missing. The scores are Kontur's own estimates, not medical values.
@@ -53,12 +54,14 @@ npm test
 | `web/` | The interface in React, built into a single HTML file |
 | `mobile/` | iPhone and Android app with Expo: health data, sync, encrypted storage |
 | `tests/` | Tests for calculations, statistics, sign-in and sync |
-| `docs/` | Guides in German: [installation](docs/installation.md), [how it works](docs/technik.md) |
+| `docs/` | Guides in German: [installation](docs/installation.md), [runs from Strava](docs/strava.md), [how it works](docs/technik.md) |
 
 ## State
 
-Version 0.3.2. The sync was tested against simulated services, not systematically with real accounts and devices, so expect rough edges.
+Version 0.4.0. The sync was tested against simulated services, not systematically with real accounts and devices, so expect rough edges.
 
 ## Third parties
+
+Kontur is an independent project. It is not affiliated with Strava, Google or Apple.
 
 Map: © OpenStreetMap contributors (ODbL), in the app also © OpenMapTiles through OpenFreeMap, see [licenses/Kartendaten.txt](licenses/Kartendaten.txt). Typeface: "Kontur Sans", based on Mona Sans (SIL OFL 1.1), see [licenses/MonaSans-OFL.txt](licenses/MonaSans-OFL.txt). Libraries: React, React Native, Expo, react-native-health-connect, @kingstinct/react-native-healthkit (MIT), d3 (ISC).

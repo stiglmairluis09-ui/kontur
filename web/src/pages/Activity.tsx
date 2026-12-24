@@ -1,13 +1,13 @@
 import { addDays, bestEfforts, bestName, daysWithin, dayStartOf, hms, isFoot, isRide, mean, mmss, nums, paceOf, speedOf, strainTop, type Day, type WorkoutFacts } from '@core'
 import { useMemo, useState } from 'react'
 import { RouteGlyph } from '../map/RouteMap'
-import { date, dur, go, grp, haptic, hub, time, useRecords, useStore } from '../store'
+import { date, dur, go, grp, haptic, hub, store, time, useRecords, useStore } from '../store'
 import { Arrow, Back, Empty, Head, Seg, SPORT, SportIcon, useSize } from '../ui'
 
 /** Monday of the week a day belongs to */
 const monday = (t: number) => addDays(t, -((new Date(t).getDay() + 6) % 7))
 const minutes = (w: WorkoutFacts) => (w.end - w.start) / 60_000
-export function titleOf(w: WorkoutFacts) { const h = new Date(w.start).getHours(), t = w.type; return `${h < 5 ? 'Night' : h < 11 ? 'Morning' : h < 14 ? 'Midday' : h < 18 ? 'Afternoon' : 'Evening'} ${t === 'HIIT' ? t : t.toLowerCase()}` }
+export function titleOf(w: WorkoutFacts) { if (w.name) return w.name; const h = new Date(w.start).getHours(), t = w.type; return `${h < 5 ? 'Night' : h < 11 ? 'Morning' : h < 14 ? 'Midday' : h < 18 ? 'Afternoon' : 'Evening'} ${t === 'HIIT' ? t : t.toLowerCase()}` }
 /** The one figure that says most about a session, and what goes with it */
 export function headline(w: WorkoutFacts): { a: string; au: string; b: string } {
   const p = paceOf(w), v = speedOf(w)
@@ -36,7 +36,7 @@ export function Activity() {
     <div><section><Head title="Sessions" />
       {kinds.length > 1 && <div className="chips" role="radiogroup" aria-label="Sport">{['all', ...kinds].map(k => <button key={k} role="radio" aria-checked={k === sport} onClick={() => { haptic(); setSport(k) }}>{k === 'all' ? 'All' : <><SportIcon type={k} s={18} />{k}</>}</button>)}</div>}
       {!list.length && <p className="quiet">{back ? 'You recorded no session in this week.' : 'No session yet this week.'}</p>}
-      {list.length > 0 && <ul className="rows">{list.map(q => (q === top ? <li key={q.w.id} className="top1"><Lead {...q} /></li> : <Row key={q.w.id} {...q} />))}</ul>}</section>
+      {list.length > 0 && <ul className="rows">{list.map(q => (q === top ? <li key={q.w.id} className="top1"><Lead {...q} /></li> : <Row key={q.w.id} {...q} />))}</ul>}{store.phone && <a className="link more" href="#settings-strava">Bring in runs from Strava</a>}</section>
     <Volume days={days} back={back} on={n => { haptic(); setBack(n); setSport('all'); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
     <Bests days={days} /></div></div>
   </>

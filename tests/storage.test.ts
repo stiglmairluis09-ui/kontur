@@ -35,7 +35,7 @@ describe('journal on the phone', () => {
 })
 describe('map tiles on the phone', () => {
   it('looks up the address once, loads four at a time and keeps what it has', async () => {
-    const { tiles } = await fresh(), all = await Promise.all(Array.from({ length: 12 }, (_, i) => tiles.tile(14, 8000 + i, 5000))); expect(all.every(t => t === 'AQID')).toBe(true); expect(x.most).toBe(4); expect(x.net.filter(u => u.endsWith('/planet')).length).toBe(1); expect(x.net).toContain('https://tiles.openfreemap.org/planet/20261201_pt/14/8003/5000.pbf'); expect(new Set(x.agent)).toEqual(new Set(['Kontur/0.3 (app.kontur.health)']))
+    const { tiles } = await fresh(), all = await Promise.all(Array.from({ length: 12 }, (_, i) => tiles.tile(14, 8000 + i, 5000))); expect(all.every(t => t === 'AQID')).toBe(true); expect(x.most).toBe(4); expect(x.net.filter(u => u.endsWith('/planet')).length).toBe(1); expect(x.net).toContain('https://tiles.openfreemap.org/planet/20261201_pt/14/8003/5000.pbf'); expect(new Set(x.agent)).toEqual(new Set(['Kontur/0.4 (app.kontur.health)']))
     const n = x.net.length; expect(await tiles.tile(14, 8003, 5000)).toBe('AQID'); expect(x.net.length).toBe(n); tiles.wipe(); expect(x.files.size).toBe(0)
   })
   it('returns nothing for empty places and refuses impossible ones', async () => { const { tiles } = await fresh(); x.status = 404; expect(await tiles.tile(14, 1, 1)).toBeNull(); x.net = []; for (const [z, a, b] of [[15, 1, 1], [3, 8, 0], [14, -1, 0], [14, 1.5, 0]]) expect(await tiles.tile(z, a, b)).toBeNull(); expect(x.net).toEqual([]) })

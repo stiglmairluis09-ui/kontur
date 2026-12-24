@@ -17,3 +17,9 @@ jobs:
       - run: npx tsc --noEmit
         working-directory: mobile
       - run: npm test
+      # Asks the map server that the app uses. An outage there is no fault of a change, so this step only reports.
+      - name: Does the real map server still answer as expected?
+        env: { LIVE: '1' }
+        run: |
+          if npx vitest run tests/live.test.ts; then echo "::notice title=Map server::OpenFreeMap delivers streets with names, houses, water and places the way Kontur reads them."
+          else echo "::warning title=Map server::OpenFreeMap did not answer the way Kontur expects. Details are in this step."; fi

@@ -15,6 +15,8 @@ export interface Backend {
   stored(date: string): Promise<DayRecords | null>
   /** GPS route of a session. With `ask`, Android may show its consent dialog. */
   track(date: string, id: string, ask: boolean): Promise<Track | null>
+  /** Sessions from files were added or removed */
+  imported(): Promise<void>
   setMaxHr(v: number): Promise<void>
   exportAll(journal: JournalDay[]): Promise<string>
   wipe(): Promise<void>

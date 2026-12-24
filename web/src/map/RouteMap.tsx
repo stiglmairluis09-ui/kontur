@@ -1,115 +1,54 @@
-/** A route on its ground. The ground is drawn from vector data in Kontur's own colours, never from finished map images. */
+/** A route on its ground. The small map opens the large one, which moves and zooms like any other map. */
 import type { Course, Track } from '@core'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { sampleGround } from '../sample/pack'
-import { reduced, store, useStore } from '../store'
-import { useSize } from '../ui'
-import { decodeTile, gridX, gridY, tilesFor, type Bounds, type Fill, type Ground, type Line } from './geo'
+import { reduced } from '../store'
+import { Whole, useSize } from '../ui'
+import { gridX, gridY, type Bounds } from './geo'
+import { extent, names, paint, useGround, useStreets, type Part, type View } from './ground'
+export { useStreets }
 
-const LAND = '#06080D'
-const FILLS: [Fill, string][] = [['town', '#10121B'], ['green', '#0B1A12'], ['park', '#0A150F'], ['water', '#0D2A4D']]
-const LINES: [Line, string, number, number[]?][] = [['stream', '#12335A', 0.8], ['river', '#17497F', 2.6], ['road3', '#3C5247', 0.8, [2.4, 2.4]], ['road2', '#2A3245', 0.9], ['road1', '#3B435A', 1.3], ['road0', '#5B6480', 2.1], ['rail', '#39405A', 1.1, [5, 3]]]
+const clamp = (v: number, a: number, b: number) => (a > b ? (a + b) / 2 : Math.min(b, Math.max(a, v)))
+/** Moves a view so that it does not look past the edge of the ground */
+const within = (e: Bounds, q: View, W: number, H: number): View => { const w = W / 2 / q.k, h = H / 2 / q.k; return { k: q.k, x: clamp(q.x, e[0] + w, e[2] - w), y: clamp(q.y, e[1] + h, e[3] - h) } }
+const NEAR = 1.2 // pixels per grid step, about the width of a house front
 
-/* ---------- Loading ---------- */
-
-const tiles = new Map<string, Promise<Ground | null>>()
-async function bytes(b64: string) {
-  const b = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-  // Map servers send tiles compressed. Usually the phone has unpacked them already.
-  return b[0] === 0x1f && b[1] === 0x8b ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : b
-}
-/** Sample data brings its own map. On the phone the shell fetches tiles, because this page has no network access. */
-export function useStreets() { const { status, settings } = useStore(), demo = status?.kind === 'demo'; return { can: demo || !!store.phone, on: demo || settings.streets } }
-function useGround(b: Bounds | null, attempt: number) {
-  const kind = useStore().status?.kind, { on } = useStreets(), key = b?.map(Math.round).join()
-  const [g, set] = useState<Ground[]>([]), [failed, setFailed] = useState(false)
-  useEffect(() => {
-    set([]); setFailed(false); if (!b || !on) return
-    if (kind === 'demo') { set([sampleGround()]); return }
-    const n = store.phone; if (!n) return
-    let live = true; const got: Ground[] = []
-    const all = tilesFor(b).map(async t => {
-      const id = `${t.z}/${t.x}/${t.y}`; let p = tiles.get(id)
-      if (!p) { p = n.call<string | null>({ type: 'tile', ...t }).then(async d => (d ? decodeTile(await bytes(d), t.z, t.x, t.y) : null)); tiles.set(id, p); p.catch(() => tiles.delete(id)) }
-      const q = await p.catch(() => undefined); if (q && live) { got.push(q); set([...got]) } return q !== undefined
-    })
-    void Promise.all(all).then(r => { if (live && r.length && !r.some(Boolean)) setFailed(true) })
-    return () => { live = false }
-  }, [key, on, kind, attempt])
-  return { ground: g, on, failed }
-}
-
-/* ---------- Drawing the ground ---------- */
-
-interface Paths { ox: number; oy: number; fill: Map<Fill, Path2D>; line: Map<Line, Path2D> }
-const paths = new WeakMap<Ground, Paths>()
-function pathsOf(g: Ground): Paths {
-  const old = paths.get(g); if (old) return old
-  // Canvas works in single precision, so coordinates are kept close to a local origin
-  const any = Object.values(g.lines)[0]?.[0] ?? Object.values(g.fills)[0]?.[0], ox = g.box?.[0] ?? any?.[0] ?? 0, oy = g.box?.[1] ?? any?.[1] ?? 0, p: Paths = { ox, oy, fill: new Map(), line: new Map() }
-  const trace = (l: ArrayLike<number>[], close: boolean) => { const q = new Path2D(); for (const a of l) { q.moveTo(a[0] - ox, a[1] - oy); for (let i = 2; i < a.length; i += 2) q.lineTo(a[i] - ox, a[i + 1] - oy); if (close) q.closePath() } return q }
-  for (const [k, l] of Object.entries(g.fills)) p.fill.set(k as Fill, trace(l, true)); for (const [k, l] of Object.entries(g.lines)) p.line.set(k as Line, trace(l, false))
-  paths.set(g, p); return p
-}
-export interface View { x: number; y: number; k: number }
-let hatch: CanvasPattern | null = null
-function hatched(ctx: CanvasRenderingContext2D, dpr: number) {
-  if (hatch) return hatch
-  const c = document.createElement('canvas'), s = Math.round(5 * dpr); c.width = c.height = s; const x = c.getContext('2d')!; x.strokeStyle = 'rgba(150,230,120,.12)'; x.lineWidth = Math.max(1, dpr * 0.6); x.beginPath(); x.moveTo(0, s / 2); x.lineTo(s, s / 2); x.stroke()
-  return (hatch = ctx.createPattern(c, 'repeat'))
-}
-function paint(ctx: CanvasRenderingContext2D, ground: Ground[], v: View, W: number, H: number, dpr: number, fit: number) {
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = LAND; ctx.fillRect(0, 0, W * dpr, H * dpr)
-  const grow = Math.min(3.4, Math.max(0.8, Math.sqrt(v.k / fit))), near = v.k > 0.045
-  for (const g of ground) {
-    const p = pathsOf(g), at = () => ctx.setTransform(v.k * dpr, 0, 0, v.k * dpr, ((p.ox - v.x) * v.k + W / 2) * dpr, ((p.oy - v.y) * v.k + H / 2) * dpr)
-    ctx.save()
-    if (g.box) { const a = Math.round(((g.box[0] - v.x) * v.k + W / 2) * dpr), b = Math.round(((g.box[1] - v.y) * v.k + H / 2) * dpr), c = Math.round(((g.box[2] - v.x) * v.k + W / 2) * dpr), d = Math.round(((g.box[3] - v.y) * v.k + H / 2) * dpr); if (c < 0 || d < 0 || a > W * dpr || b > H * dpr) { ctx.restore(); continue } ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(a, b, c - a, d - b); ctx.clip() }
-    at()
-    for (const [k, c] of FILLS) {
-      const q = p.fill.get(k); if (!q) continue
-      ctx.fillStyle = c; ctx.fill(q)
-      if (k === 'green') { const h = hatched(ctx, dpr); if (h) { h.setTransform(new DOMMatrix([1 / (v.k * dpr), 0, 0, 1 / (v.k * dpr), 0, 0])); ctx.fillStyle = h; ctx.fill(q) } }
-      if (k === 'water') { ctx.strokeStyle = '#1B5490'; ctx.lineWidth = 0.7 / v.k; ctx.stroke(q) }
-    }
-    const b = p.fill.get('building'); if (b) { ctx.fillStyle = near ? '#23273A' : '#1B1F2E'; ctx.fill(b) }
-    ctx.lineJoin = ctx.lineCap = 'round'
-    for (const [k, c, w, dash] of LINES) { const q = p.line.get(k); if (!q) continue; ctx.strokeStyle = c; ctx.lineWidth = (w * grow) / v.k; ctx.setLineDash(dash ? dash.map(d => (d * grow) / v.k) : []); if (dash) ctx.lineCap = 'butt'; ctx.stroke(q); ctx.lineCap = 'round' }
-    ctx.setLineDash([]); ctx.restore()
-  }
-}
-function names(ctx: CanvasRenderingContext2D, ground: Ground[], v: View, W: number, H: number, dpr: number, busy: [number, number][]) {
-  const seen = new Set<string>(), boxes: Bounds[] = [], all = ground.flatMap(g => g.labels).sort((a, b) => a.rank - b.rank)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = '500 11px "Kontur Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round'
-  for (const l of all) {
-    if (seen.has(l.name) || boxes.length > 14) continue
-    const x = (l.x - v.x) * v.k + W / 2, y = (l.y - v.y) * v.k + H / 2, w = ctx.measureText(l.name).width / 2 + 6
-    if (x - w < 4 || x + w > W - 4 || y < 16 || y > H - 12 || boxes.some(b => x - w < b[2] && x + w > b[0] && y - 12 < b[3] && y + 8 > b[1]) || busy.some(([a, b]) => Math.abs(a - x) < w + 5 && Math.abs(b - y + 4) < 13)) continue
-    seen.add(l.name); boxes.push([x - w, y - 12, x + w, y + 8])
-    ctx.strokeStyle = LAND; ctx.lineWidth = 3.5; ctx.strokeText(l.name, x, y); ctx.fillStyle = l.rank < 3 ? '#A9AFC6' : '#7F86A0'; ctx.fillText(l.name, x, y)
-  }
-}
-
-/* ---------- The map ---------- */
-
-interface Props { k: Track; c: Course; colors: string[]; glow: string; cursor: number | null; onCursor: (i: number | null) => void; height: number; full?: boolean; unitKm: number; attempt?: number; onFail?: (failed: boolean) => void }
-export function RouteMap({ k, c, colors, glow, cursor, onCursor, height, full = false, unitKm, attempt = 0, onFail }: Props) {
-  const [ref, W] = useSize<HTMLDivElement>(), base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), H = height, dpr = Math.min(3, window.devicePixelRatio || 1)
+interface Props { k: Track; c: Course; colors: string[]; glow: string; cursor: number | null; onCursor: (i: number | null) => void; height: number; full?: boolean; unitKm: number; attempt?: number; onProblem?: (p: string | null) => void; onRetry?: () => void; onOpen?: () => void }
+export function RouteMap({ k, c, colors, glow, cursor, onCursor, height: H, full = false, unitKm, attempt = 0, onProblem, onRetry, onOpen }: Props) {
+  const [ref, W] = useSize<HTMLDivElement>(), base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), dpr = Math.min(3, window.devicePixelRatio || 1)
   const g = useMemo(() => k.lat.map((la, i): [number, number] => [gridX(k.lon[i]), gridY(la)]), [k])
   const bounds = useMemo((): Bounds => { const x = g.map(p => p[0]), y = g.map(p => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)] }, [g])
-  const fit = useMemo((): View | null => { if (!W || !H) return null; const [a, b, x, y] = bounds, px = full ? 40 : 34, py = full ? 110 : 40; return { x: (a + x) / 2, y: (b + y) / 2 - (full ? 0 : 0), k: Math.min((W - px * 2) / Math.max(x - a, 400), (H - py * 2) / Math.max(y - b, 400), 0.6) } }, [bounds, W, H, full])
-  const area = useMemo((): Bounds | null => { if (!fit) return null; const w = W / 2 / fit.k, h = H / 2 / fit.k; return [fit.x - w, fit.y - h, fit.x + w, fit.y + h] }, [fit, W, H])
-  const { ground, on, failed } = useGround(area, attempt), [view, setView] = useState<View | null>(null), v = view ?? fit, [grown, setGrown] = useState(reduced() ? 1 : 0)
-  useEffect(() => { setView(null) }, [fit])
-  useEffect(() => { onFail?.(failed) }, [failed])
+  const fit = useMemo((): View | null => { if (!W || !H) return null; const [a, b, x, y] = bounds, px = full ? 40 : 34, py = full ? 110 : 40; return { x: (a + x) / 2, y: (b + y) / 2, k: Math.min((W - px * 2) / Math.max(x - a, 400), (H - py * 2) / Math.max(y - b, 400), 0.6) } }, [bounds, W, H, full])
+  // The picture of the ground reaches beyond the screen, so that there is something to see while a finger pulls it in
+  const over = full ? 1.6 : 1, BW = Math.round(W * over), BH = Math.round(H * over), sharp = Math.min(dpr, Math.sqrt(12e6 / Math.max(1, BW * BH)))
+  const [view, setView] = useState<View | null>(null), [still, setStill] = useState<View | null>(null), edge = extent(), home = useMemo(() => (fit && edge && full ? within(edge, fit, W, H) : fit), [fit, edge]), v = view ?? home, s = still ?? home
+  useEffect(() => { setView(null); setStill(null) }, [fit])
+  const area = useMemo((): Bounds | null => { if (!s) return null; const w = W / 2 / s.k, h = H / 2 / s.k; return [s.x - w, s.y - h, s.x + w, s.y + h] }, [s, W, H])
+  const { parts, loading, problem } = useGround(area, attempt), { on } = useStreets(), [grown, setGrown] = useState(reduced() ? 1 : 0)
+  useEffect(() => { onProblem?.(problem) }, [problem])
   useEffect(() => { if (reduced() || !W) { setGrown(1); return } let id = 0; const t0 = performance.now(), f = (t: number) => { const x = Math.min(1, (t - t0) / 1500); setGrown(1 - (1 - x) ** 3); if (x < 1) id = requestAnimationFrame(f) }; id = requestAnimationFrame(f); return () => cancelAnimationFrame(id) }, [k, W > 0])
 
-  const px = useMemo(() => (v ? g.map(([x, y]): [number, number] => [(x - v.x) * v.k + W / 2, (y - v.y) * v.k + H / 2]) : []), [g, v, W, H])
+  /* The ground takes long to draw. While you move the map, only its last picture is moved along, and it is drawn again when the map rests. */
+  const drawn = useRef<{ v: View; parts: Part[]; W: number; H: number } | null>(null), busy = useRef(false), rest = useRef<ReturnType<typeof setTimeout>>(undefined), soon = useRef<ReturnType<typeof setTimeout> | null>(null), latest = useRef<{ v: View | null; parts: Part[] }>({ v, parts })
+  latest.current = { v, parts }
+  const draw = () => {
+    const cv = base.current, { v, parts } = latest.current; clearTimeout(rest.current); if (soon.current) { clearTimeout(soon.current); soon.current = null }
+    if (!cv || !v || !W) return
+    const w = Math.round(BW * sharp), h = Math.round(BH * sharp); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h }
+    const x = cv.getContext('2d')!; paint(x, parts, v, BW, BH, sharp, clamp((v.k / 0.05) ** 0.45, 0.8, 4.2)); names(x, parts, v, BW, BH, sharp, g.filter((_, i) => i % 3 === 0).map(([a, b]) => [(a - v.x) * v.k + BW / 2, (b - v.y) * v.k + BH / 2]))
+    drawn.current = { v, parts, W, H }; cv.style.transform = 'none'; setStill(o => (o === v ? o : v))
+  }
   useEffect(() => {
-    const cv = base.current; if (!cv || !v || !fit || !W) return
-    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr) }
-    const x = cv.getContext('2d')!; paint(x, ground, v, W, H, dpr, fit.k); names(x, ground, v, W, H, dpr, px.filter((_, i) => i % 3 === 0))
-  }, [ground, v, W, H, px])
+    const cv = base.current, d = drawn.current; if (!cv || !v || !W) return
+    if (!d || !busy.current || d.W !== W || d.H !== H) { draw(); return }
+    cv.style.transform = `translate(${(d.v.x - v.x) * v.k}px,${(d.v.y - v.y) * v.k}px) scale(${v.k / d.v.k})`
+    clearTimeout(rest.current); rest.current = setTimeout(draw, 180)
+    // Bare ground comes into view, or new streets have arrived: do not wait until the finger stops
+    const bare = Math.abs(v.x - d.v.x) * v.k > (BW * v.k / d.v.k - W) / 2 || Math.abs(v.y - d.v.y) * v.k > (BH * v.k / d.v.k - H) / 2
+    if ((bare || d.parts !== parts) && !soon.current) soon.current = setTimeout(draw, bare ? 60 : 240)
+  }, [parts, v, W, H])
+  useEffect(() => () => { clearTimeout(rest.current); if (soon.current) clearTimeout(soon.current); cancelAnimationFrame(flight.current) }, [])
+
+  const px = useMemo(() => (v ? g.map(([x, y]): [number, number] => [(x - v.x) * v.k + W / 2, (y - v.y) * v.k + H / 2]) : []), [g, v, W, H])
   useEffect(() => {
     const cv = top.current; if (!cv || !px.length || !W) return
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr) }
@@ -130,32 +69,69 @@ export function RouteMap({ k, c, colors, glow, cursor, onCursor, height, full = 
     if (cursor !== null) { const i = Math.min(cursor, px.length - 1); x.beginPath(); x.arc(px[i][0], px[i][1], 17, 0, 7); x.fillStyle = 'rgba(255,255,255,.18)'; x.fill(); dot(i, 7.5, '#fff', '#05060A') }
   }, [px, colors, glow, cursor, grown, W, H])
 
-  /* Pick a place on the route; in the large view also move and zoom */
-  const pts = useRef(new Map<number, [number, number]>()), start = useRef<{ v: View; m: [number, number]; d: number } | null>(null), moved = useRef(false)
+  /* ---------- Moving and zooming the large map, and picking a place on the route ---------- */
+
+  const pts = useRef(new Map<number, [number, number]>()), start = useRef<{ v: View; m: [number, number]; d: number } | null>(null), moved = useRef(false), flight = useRef(0), trail = useRef<[number, number, number][]>([]), tap = useRef<[number, number, number] | null>(null)
+  const far = fit ? (edge ? Math.max(fit.k * 0.8, W / (edge[2] - edge[0]), H / (edge[3] - edge[1])) : Math.min(fit.k, fit.k * 0.2 + 0.0004)) : 0
+  /** Keeps the route within reach, and sample data on the piece of map that comes with it */
+  const hold = (q: View): View => {
+    const k = clamp(q.k, far, NEAR); if (!fit) return q
+    if (edge) return within(edge, { ...q, k }, W, H)
+    const m = (Math.max(W, H) * 3) / fit.k; return { k, x: clamp(q.x, bounds[0] - m, bounds[2] + m), y: clamp(q.y, bounds[1] - m, bounds[3] + m) }
+  }
+  /** The view after zooming to `k` around a point of the screen */
+  const zoomed = (q: View, k: number, x: number, y: number): View => { const n = clamp(k, far, NEAR); return hold({ k: n, x: q.x + (x - W / 2) / q.k - (x - W / 2) / n, y: q.y + (y - H / 2) / q.k - (y - H / 2) / n }) }
+  const land = () => { busy.current = false; draw() }
+  const fly = (to: View) => {
+    const from = latest.current.v; if (!from) return; cancelAnimationFrame(flight.current); if (reduced()) { setView(to); return }
+    busy.current = true; const t0 = performance.now(), f = (t: number) => { const p = Math.min(1, (t - t0) / 280), e = 1 - (1 - p) ** 3, k = from.k * (to.k / from.k) ** e, q = to.k === from.k ? e : (1 / from.k - 1 / k) / (1 / from.k - 1 / to.k); setView({ k, x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * q }); if (p < 1) flight.current = requestAnimationFrame(f); else { setView(to); busy.current = false } }
+    flight.current = requestAnimationFrame(f)
+  }
+  /** After a quick swipe the map glides on */
+  const glide = () => {
+    const l = trail.current, b = l[l.length - 1], a = l.find(q => b && b[2] - q[2] < 90); if (!a || !b || b[2] === a[2] || performance.now() - b[2] > 60 || reduced()) return land()
+    let vx = (b[0] - a[0]) / (b[2] - a[2]), vy = (b[1] - a[1]) / (b[2] - a[2]), last = performance.now(); if (Math.hypot(vx, vy) < 0.25) return land()
+    const f = (t: number) => { const dt = Math.min(40, t - last), slow = 0.9965 ** dt; last = t; vx *= slow; vy *= slow; const q = latest.current.v; if (!q || Math.hypot(vx, vy) < 0.03) return land(); setView(hold({ k: q.k, x: q.x - (vx * dt) / q.k, y: q.y - (vy * dt) / q.k })); flight.current = requestAnimationFrame(f) }
+    flight.current = requestAnimationFrame(f)
+  }
   const near = (x: number, y: number) => { let b = -1, m = 28 * 28; px.forEach((p, i) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < m) { m = d; b = i } }); return b < 0 ? null : b }
   const local = (e: React.PointerEvent): [number, number] => { const r = ref.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
-  const grip = () => { const p = [...pts.current.values()], m: [number, number] = [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length]; start.current = v && { v, m, d: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 } }
+  const middle = (p: [number, number][]): [number, number] => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length], gap = (p: [number, number][]) => Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])
+  const grip = () => { const p = [...pts.current.values()], v = latest.current.v; start.current = v && { v, m: middle(p), d: p.length > 1 ? gap(p) : 0 }; trail.current = [] }
   useEffect(() => {
     const el = ref.current; if (!el || !full) return
-    const wheel = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(), x = e.clientX - r.left - W / 2, y = e.clientY - r.top - H / 2; setView(o => { const q = o ?? fit; if (!q || !fit) return o; const k2 = Math.min(1.2, Math.max(fit.k * 0.6, q.k * Math.exp(-e.deltaY * 0.0022))); return { k: k2, x: q.x + x / q.k - x / k2, y: q.y + y / q.k - y / k2 } }) }
+    const wheel = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(); cancelAnimationFrame(flight.current); busy.current = true; setView(o => { const q = o ?? home; return q && zoomed(q, q.k * Math.exp(-e.deltaY * 0.0022), e.clientX - r.left, e.clientY - r.top) }) }
     el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel)
   }, [full, fit, W, H])
-  return <div ref={ref} className={`map ${full ? 'full' : ''}`} style={{ height: H }} role="img" aria-label={`Route of ${(c.d[c.d.length - 1] / 1000).toFixed(1)} kilometres${on ? ' on a map' : ''}`}
-    onPointerDown={e => { pts.current.set(e.pointerId, local(e)); moved.current = false; if (full) { try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ } grip() } }}
+  const lift = (e: React.PointerEvent) => {
+    const p = pts.current.get(e.pointerId); if (!p) return; pts.current.delete(e.pointerId)
+    if (!full) { if (!moved.current && e.type === 'pointerup') onOpen?.(); return }
+    if (pts.current.size) { grip(); return }
+    if (moved.current) { glide(); return }
+    busy.current = false; if (e.type !== 'pointerup') return
+    const l = tap.current, t = performance.now(); tap.current = [p[0], p[1], t]
+    if (l && t - l[2] < 320 && Math.hypot(l[0] - p[0], l[1] - p[1]) < 30 && v) { tap.current = null; fly(zoomed(v, v.k * 2.2, p[0], p[1])) } else onCursor(near(...p))
+  }
+  const away = !!v && !!home && full && (Math.abs(v.k / home.k - 1) > 0.04 || Math.hypot(v.x - home.x, v.y - home.y) * v.k > 24)
+  return <><div ref={ref} className={`map ${full ? 'full' : ''}`} style={{ height: H }} role="img" aria-label={`Route of ${(c.d[c.d.length - 1] / 1000).toFixed(1)} kilometres${on ? ' on a map' : ''}`}
+    onPointerDown={e => { cancelAnimationFrame(flight.current); pts.current.set(e.pointerId, local(e)); if (pts.current.size === 1) moved.current = false; if (full) { try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ } grip() } }}
     onPointerMove={e => {
-      const p = local(e)
+      const p = local(e), o = pts.current.get(e.pointerId)
       if (e.pointerType === 'mouse' && !pts.current.size) { onCursor(near(...p)); return }
-      if (!pts.current.has(e.pointerId)) return
-      pts.current.set(e.pointerId, p); const s = start.current; if (!full || !s || !fit) return
-      const q = [...pts.current.values()], m: [number, number] = [q.reduce((a, r) => a + r[0], 0) / q.length, q.reduce((a, r) => a + r[1], 0) / q.length]
-      if (Math.hypot(m[0] - s.m[0], m[1] - s.m[1]) > 6 || q.length > 1) moved.current = true
-      const k2 = q.length > 1 && s.d ? Math.min(1.2, Math.max(fit.k * 0.6, (s.v.k * Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1])) / s.d)) : s.v.k
-      setView({ k: k2, x: s.v.x + (s.m[0] - W / 2) / s.v.k - (m[0] - W / 2) / k2, y: s.v.y + (s.m[1] - H / 2) / s.v.k - (m[1] - H / 2) / k2 })
+      if (!o) return
+      if (!full) { if (Math.hypot(p[0] - o[0], p[1] - o[1]) > 9) moved.current = true; return }
+      pts.current.set(e.pointerId, p); const s = start.current; if (!s) return
+      const q = [...pts.current.values()], m = middle(q); if (!moved.current && q.length < 2 && Math.hypot(m[0] - s.m[0], m[1] - s.m[1]) < 6) return
+      moved.current = busy.current = true; trail.current = [...trail.current.slice(-8), [m[0], m[1], performance.now()]]
+      const k2 = q.length > 1 && s.d ? clamp((s.v.k * gap(q)) / s.d, far, NEAR) : s.v.k
+      setView(hold({ k: k2, x: s.v.x + (s.m[0] - W / 2) / s.v.k - (m[0] - W / 2) / k2, y: s.v.y + (s.m[1] - H / 2) / s.v.k - (m[1] - H / 2) / k2 }))
     }}
-    onPointerUp={e => { const p = pts.current.get(e.pointerId); pts.current.delete(e.pointerId); if (full && pts.current.size) grip(); if (p && !moved.current) onCursor(near(...p)) }}
-    onPointerCancel={e => { pts.current.delete(e.pointerId) }} onPointerLeave={e => { if (e.pointerType === 'mouse' && !pts.current.size) onCursor(null) }}>
-    <canvas ref={base} style={{ width: W, height: H }} /><canvas ref={top} style={{ width: W, height: H }} />
+    onPointerUp={lift} onPointerCancel={lift} onPointerLeave={e => { if (e.pointerType === 'mouse' && !pts.current.size) onCursor(null) }}>
+    <canvas ref={base} style={{ width: BW, height: BH, left: (W - BW) / 2, top: (H - BH) / 2 }} /><canvas ref={top} style={{ width: W, height: H, left: 0, top: 0 }} />
   </div>
+    {on && loading && <p className="mapnote" role="status">Loading streets</p>}
+    {on && problem && onRetry && <p className="mapnote" role="status">Some streets are missing. <button className="link" onClick={onRetry}>Try again</button></p>}
+    {away && <button className="icon whole" aria-label="Show the whole route" onClick={() => home && fly(home)}><Whole /></button>}</>
 }
 
 /** Small outline of a route, drawn from the shape stored with the session */

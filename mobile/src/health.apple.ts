@@ -15,6 +15,7 @@ import { AuthorizationRequestStatus, clearBackgroundTypes, configureBackgroundTy
 import { Linking } from 'react-native'
 import { appleRoute, assembleAppleDay, emptyRange, type AppleRange, type AppleWorkout, type Pt, type Seg } from './apple'
 import * as db from './db'
+import * as imports from './imports'
 
 const YEAR = 365, WINDOW = 30, REF = 21, MAX_HR = 188, ROUTE = 'HKWorkoutRouteTypeIdentifier'
 const IDS = {
@@ -130,14 +131,15 @@ async function wristYear(on: Set<Id>): Promise<Seg[]> {
  * every day is compared with the ones before it.
  */
 async function compute(on: Set<Id>, wrist: Seg[], a: number, b: number) {
-  const now = Date.now(), maxHr = Number((await db.getKv('maxHr')) ?? MAX_HR), lead = addDays(a, -REF), r = await read(on, lead - 16 * HOUR, Math.min(b, now + HOUR), a), tracks = await db.tracksOf(r.workouts.filter(w => w.start >= a).map(w => w.id))
+  const rev = imports.revision(), now = Date.now(), maxHr = Number((await db.getKv('maxHr')) ?? MAX_HR), lead = addDays(a, -REF), r = await read(on, lead - 16 * HOUR, Math.min(b, now + HOUR), a), tracks = await db.tracksOf(r.workouts.filter(w => w.start >= a).map(w => w.id))
   const done: DayFacts[] = [], seen = JSON.parse((await db.getKv('seen')) ?? '{}') as Partial<Record<RecordType, { at: number; source: string }>>
-  for (let d = lead; d < b && d <= now; d = addDays(d, 1)) {
-    const rec = assembleAppleDay(d, addDays(d, 1), dateKey(d), r, wrist)
-    const f = summarizeDay(rec, refOf(done, maxHr), now, tracks)
-    done.push(f); if (d >= a) { await db.saveFacts(f); note(seen, rec) }
+  const recs: DayRecords[] = []; for (let d = lead; d < b && d <= now; d = addDays(d, 1)) recs.push(assembleAppleDay(d, addDays(d, 1), dateKey(d), r, wrist))
+  const { days, routes } = await imports.join(recs)
+  for (const [i, rec] of days.entries()) {
+    const f = summarizeDay(rec, refOf(done, maxHr), now, { ...tracks, ...routes })
+    done.push(f); if (rec.dayStart >= a) { await db.saveFacts(f); note(seen, recs[i]) }
   }
-  await db.setKv('seen', JSON.stringify(seen))
+  await db.setKv('seen', JSON.stringify(seen)); if (rev === imports.revision()) await imports.finished(a, b)
 }
 function note(seen: Partial<Record<RecordType, { at: number; source: string }>>, r: DayRecords) {
   const put = (t: RecordType, at: number | undefined) => { if (at !== undefined && at > (seen[t]?.at ?? 0)) seen[t] = { at, source: r.sources[t] ?? 'Apple Health' } }
@@ -158,7 +160,7 @@ async function run() {
     const age = async (k: string) => (today - Number((await db.getKv(k)) ?? 0)) / 86_400_000
     const back = (await age('week')) >= 7 ? 90 : (await age('day')) >= 1 ? 14 : 1
     await compute(on, wrist, Math.max(addDays(today, -back), Math.min(Number(from), today)), end)
-    if (back >= 14) { await db.setKv('day', String(today)); await db.keepTracks(new Set((await db.allFacts()).flatMap(f => f.workouts.map(w => w.id)))) }
+    if (back >= 14) { await db.setKv('day', String(today)); await db.keepTracks(new Set((await db.allFacts()).flatMap(f => f.workouts.flatMap(w => [w.id, w.also ?? w.id])))) }
     if (back === 90) await db.setKv('week', String(today))
     emit('changed')
   }
@@ -166,6 +168,7 @@ async function run() {
     const a = Math.max(limit, addDays(b, -WINDOW)); await compute(on, wrist, a, b); await db.setKv('from', String(a)); b = a; emit('changed')
   }
   if (!from) { await db.setKv('day', String(today)); await db.setKv('week', String(today)) }
+  for (let l = (await imports.open()).filter(d => d >= limit && d < end); l.length; ) { const b = addDays(l[0], 1), a = Math.max(limit, addDays(b, -WINDOW)); await compute(on, wrist, a, b); l = l.filter(d => d < a); emit('changed') }
   await db.setKv('lastSync', String(Date.now())); watch(on)
 }
 const locked = (e: unknown) => /protected|inaccessible|locked/i.test(String((e as Error)?.message ?? e))
@@ -190,7 +193,7 @@ export async function background() {
 /* ---------- Read access for the UI ---------- */
 
 export async function facts(): Promise<DayFacts[]> {
-  const list = await db.allFacts(), first = list.find(f => f.sleep || f.hrLast || f.steps !== null || f.rhr !== null || f.hrv !== null || f.weight !== null); if (!first) return []
+  const list = await db.allFacts(), first = list.find(f => f.sleep || f.hrLast || f.steps !== null || f.rhr !== null || f.hrv !== null || f.weight !== null || f.workouts.length); if (!first) return []
   const now = Date.now(), by = new Map(list.map(f => [f.dayStart, f])), out: DayFacts[] = []
   for (let t = first.dayStart; t <= now; t = addDays(t, 1)) out.push(by.get(t) ?? summarizeDay(emptyDay(t), { rhr: null, hrv: null, maxHr: MAX_HR }, now))
   return out
@@ -199,9 +202,11 @@ export async function facts(): Promise<DayFacts[]> {
 export const stored = async (_: string): Promise<DayRecords | null> => null
 export async function records(date: string): Promise<DayRecords> {
   const [y, m, d] = date.split('-').map(Number), a = new Date(y, m - 1, d).getTime(), b = addDays(a, 1), on = new Set(identifiers(await asked()))
-  return on.size ? assembleAppleDay(a, b, date, await read(on, a - 16 * HOUR, b), await wristYear(on)) : emptyDay(a)
+  return imports.joined(on.size ? assembleAppleDay(a, b, date, await read(on, a - 16 * HOUR, b), await wristYear(on)) : emptyDay(a))
 }
-export async function track(_: string, id: string) { return (await db.tracksOf([id]))[id] ?? null }
+export async function track(_: string, id: string) { return (await imports.trackOf(id)) ?? (await db.tracksOf([id]))[id] ?? null }
+/** Sessions from files came or went. They are there at once, the sync that follows adds what the watch measured. */
+export async function imported() { await running; await imports.patch(await imports.open(), Number((await db.getKv('maxHr')) ?? MAX_HR)); emit('changed'); void sync() }
 export async function setMaxHr(v: number) { await db.setKv('maxHr', String(Math.round(v))); await running; await db.setKv('from', null); void sync() }
 export async function resume() { await db.setKv('paused', null) }
 export async function wipe() {
@@ -214,6 +219,7 @@ export async function exportAll(journal: JournalDay[]) {
     const part = list.slice(i, i + WINDOW), r = await read(on, part[0].dayStart - 16 * HOUR, addDays(part[part.length - 1].dayStart, 1))
     for (const f of part) days.push(assembleAppleDay(f.dayStart, addDays(f.dayStart, 1), f.date, r, wrist))
   }
-  return writeExport({ maxHr: Number((await db.getKv('maxHr')) ?? MAX_HR), hrv: 'sdnn', days, tracks: await db.routesIn(days), journal })
+  const own = await db.routesIn(days), all = await imports.join(days)
+  return writeExport({ maxHr: Number((await db.getKv('maxHr')) ?? MAX_HR), hrv: 'sdnn', days: all.days, tracks: { ...own, ...imports.present(all.routes) }, journal })
 }
 export const announce = () => emit('changed')
