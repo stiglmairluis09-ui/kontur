@@ -4,6 +4,7 @@
  * never as a cause or a diagnosis.
  */
 import { METRICS } from './analyze'
+import { vitalsOf } from './report'
 import { clamp, mean, nums, pct, sd, slope, spearman } from './stats'
 import type { Day, MetricKey } from './types'
 
@@ -133,16 +134,11 @@ export function insights(days: Day[], fmtHour: (h: number) => string): Insight[]
     }
   }
 
-  // Today against the personal normal range
-  for (const k of ['hrv', 'rhr', 'rr', 'temp'] as MetricKey[]) {
-    const v = METRICS[k].get(d), b = d.base[k]
-    if (v === null || !b) continue
-    const z = (v - b.mean) / Math.max(b.sd, 1e-6)
-    if (Math.abs(z) < 1 || (k === 'temp' && Math.abs(v) < 0.5)) continue
-    const up = z > 0, m = METRICS[k]
-    // Skip when rounding would show the value on the edge of the range
-    if (v.toFixed(m.digits) === (up ? b.mean + b.sd : b.mean - b.sd).toFixed(m.digits)) continue
-    out.push({ id: `today-${k}`, area: 'recovery', tone: k === 'temp' || k === 'rr' ? (Math.abs(z) > 1.8 ? 'watch' : 'info') : toneFor(k, up), title: `Your ${low(k)} is ${up ? 'above' : 'below'} your normal range today.`, text: `${show(k, v)}. Your range currently runs from ${f(b.mean - b.sd, m.digits)} to ${show(k, b.mean + b.sd)}.`, metrics: [k], weight: 0.45 + clamp((Math.abs(z) - 1) / 3, 0, 0.4) })
+  // Today against the usual range
+  for (const { k, v, range, state } of vitalsOf(d)) {
+    if (v === null || !range || (state !== 'above' && state !== 'below')) continue
+    const up = state === 'above', m = METRICS[k], b = d.base[k]!, z = Math.abs(v - b.mean) / Math.max(b.sd, 1e-6)
+    out.push({ id: `today-${k}`, area: 'recovery', tone: k === 'temp' || k === 'rr' || k === 'spo2' ? 'watch' : toneFor(k, up), title: `Your ${low(k)} is ${up ? 'above' : 'below'} your usual range today.`, text: `${show(k, v)}. Your range currently runs from ${f(range[0], m.digits)} to ${show(k, range[1])}.`, metrics: [k], weight: 0.7 + clamp((z - 2) / 6, 0, 0.25) })
   }
 
   for (const k of ['sleepMin', 'hrv', 'rhr'] as MetricKey[]) { const s = streak(days, k); if (s) out.push(s) }

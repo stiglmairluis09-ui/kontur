@@ -16,7 +16,7 @@ export const recordsBetween = async (a: number, b: number) => [...mem.rec.values
 export const recordsOf = async (t: RecordType) => [...mem.rec.values()].filter(r => r.type === t).sort((a, b) => b.start - a.start)
 export const latest = async (): Promise<{ type: RecordType; at: number; source: string }[]> => []
 export const firstRecordAt = async () => (mem.rec.size ? Math.min(...[...mem.rec.values()].map(r => r.end)) : null)
-export const saveFacts = async (f: DayFacts) => { mem.facts.set(f.date, copy(f)) }
+export const saveFacts = async (...l: DayFacts[]) => l.forEach(f => mem.facts.set(f.date, copy(f)))
 export const allFacts = async (): Promise<DayFacts[]> => [...mem.facts.values()].sort((a, b) => a.dayStart - b.dayStart)
 export const factsBefore = async (d: number, n: number): Promise<DayFacts[]> => [...mem.facts.values()].filter(f => f.dayStart < d).sort((a, b) => b.dayStart - a.dayStart).slice(0, n)
 export const saveTrack = async (id: string, k: Track | null) => { mem.tracks.set(id, copy(k)) }

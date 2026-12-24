@@ -1,7 +1,7 @@
 {
   "name": "kontur-mobile",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "main": "index.ts",
   "scripts": {
     "ui": "npm --prefix .. run build && node -e \"require('fs').copyFileSync('../dist/index.html','assets/app.html')\"",
@@ -43,12 +43,6 @@
   },
   "expo": {
     "autolinking": {
-      "ios": {
-        "exclude": [
-          "expo-background-task",
-          "expo-task-manager"
-        ]
-      },
       "android": {
         "exclude": [
           "expo-web-browser"

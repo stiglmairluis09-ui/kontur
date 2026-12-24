@@ -162,8 +162,10 @@ export interface SourceStatus {
   hrv?: HrvKind
   /** Apple Health never tells an app whether reading was allowed. `granted` then only means "asked for". */
   grantsHidden?: boolean
-  /** Google Health only: the client ID in use and whether the sign-in is still valid */
-  google?: { clientId: string; signedIn: boolean }
+  /** Google Health on iPhone: whether this copy can open the Google sign-in, and who is signed in */
+  google?: { ready: boolean; signedIn: boolean; account: string | null }
+  /** Days read so far while older history is still being imported */
+  progress?: { done: number; total: number } | null
 }
 
 /**

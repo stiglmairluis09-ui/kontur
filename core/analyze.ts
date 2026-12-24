@@ -215,6 +215,15 @@ export const METRICS: Record<MetricKey, MetricDef> = {
   weight: { key: 'weight', name: 'Weight', unit: 'kg', digits: 1, good: 0, get: d => d.weight, needs: 'Weight', about: 'The latest entry of the day.' },
 }
 
+/** Smallest spread that counts, so that very steady values do not leave their range by a rounding step */
+const LEAST: Partial<Record<MetricKey, (mean: number) => number>> = { hrv: m => m * 0.05, rhr: () => 1, rr: () => 0.25, spo2: () => 0.6, temp: () => 0.2 }
+/** Your usual range: two spreads around your moving average. About 19 of 20 ordinary days lie inside. */
+export function rangeOf(k: MetricKey, b: Baseline | null | undefined): [number, number] | null {
+  if (!b) return null
+  const w = 2 * Math.max(b.sd, LEAST[k]?.(b.mean) ?? 0), lo = b.mean - w, hi = b.mean + w
+  return [k === 'temp' ? lo : Math.max(0, lo), METRICS[k].unit === '%' || k === 'recovery' || k === 'sleepScore' || k === 'strain' || k === 'stress' ? Math.min(100, hi) : hi]
+}
+
 /* ---------- History: baselines and scores ---------- */
 
 const z = (x: number | null, b: Baseline | null | undefined, floor: number) => (x === null || !b ? null : clamp((x - b.mean) / Math.max(b.sd, floor), -3, 3))
@@ -284,6 +293,16 @@ export function dayMessage(d: Day | undefined): { title: string; text: string } 
     : { title: 'Steady is enough today', text: `Recovery is partial. A strain between ${d.target![0]} and ${d.target![1]} fits today.` }
   const why = d.sleepScore !== null && d.sleepScore < 65 ? 'Sleep was short of your need' : 'Overnight signals are outside your normal range'
   return { title: 'Take it easy today', text: `${why}. Keep strain below ${d.target![1]} if you can.` }
+}
+
+/** The same for a day that is over */
+export function dayReview(d: Day): { title: string; text: string } {
+  const fit = strainFit(d), [a, b] = d.target ?? [0, 0]
+  if (fit === 'within') return { title: 'Strain fitted your recovery', text: `${d.strain} was inside the range of ${a} to ${b} that suited this day.` }
+  if (fit === 'above') return { title: 'More than your recovery suggested', text: `Strain reached ${d.strain}, past the range of ${a} to ${b} that suited this day.` }
+  if (fit === 'below') return { title: 'An easy day', text: `Strain stayed at ${d.strain}, below the range of ${a} to ${b} that suited this day.` }
+  if (d.recovery === null && d.sleepScore === null && d.strain === null) return { title: 'Nothing was recorded', text: 'No sleep and no heart rate reached Kontur for this day.' }
+  return d.recovery === null ? { title: 'Recovery is missing for this day', text: 'It needs heart rate variability or resting heart rate from the night.' } : { title: 'Strain is missing for this day', text: 'It needs heart rate from the waking day.' }
 }
 
 export { pct }

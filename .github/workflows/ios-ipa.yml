@@ -22,6 +22,13 @@ jobs:
         with: { node-version: 24, cache: npm, cache-dependency-path: '**/package-lock.json' }
       - name: Install packages
         run: npm ci && npm ci --prefix mobile
+      - name: Build in the Google sign-in
+        # Repository variable, see README. Without it the app asks for the client ID once.
+        if: vars.GOOGLE_CLIENT_ID != ''
+        env: { ID: '${{ vars.GOOGLE_CLIENT_ID }}' }
+        run: |
+          node -e "const f='mobile/src/config.ts',id=process.env.ID.trim(),s=require('fs').readFileSync(f,'utf8');if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id))throw new Error('GOOGLE_CLIENT_ID must end with .apps.googleusercontent.com');require('fs').writeFileSync(f,s.replace(/GOOGLE_CLIENT_ID = '.*'/,\"GOOGLE_CLIENT_ID = '\"+id+\"'\"))"
+          grep "GOOGLE_CLIENT_ID = '" mobile/src/config.ts
       - name: Build the interface
         run: npm run ui --prefix mobile
       - name: Create the Xcode project

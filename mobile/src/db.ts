@@ -62,7 +62,15 @@ export async function recordsOf(t: RecordType) { return (await (await db()).getA
 export async function latest() { return (await db()).getAllAsync<{ type: RecordType; at: number; source: string }>('SELECT type, MAX(end) AS at, source FROM records GROUP BY type') }
 export async function firstRecordAt() { return (await (await db()).getFirstAsync<{ a: number | null }>('SELECT MIN(end) AS a FROM records'))?.a ?? null }
 
-export async function saveFacts(f: DayFacts) { await (await db()).runAsync('INSERT INTO facts (date, day_start, json) VALUES (?, ?, ?) ON CONFLICT(date) DO UPDATE SET json = excluded.json, day_start = excluded.day_start', f.date, f.dayStart, JSON.stringify(f)) }
+export async function saveFacts(...list: DayFacts[]) {
+  if (!list.length) return
+  const d = await db(), sql = 'INSERT INTO facts (date, day_start, json) VALUES (?, ?, ?) ON CONFLICT(date) DO UPDATE SET json = excluded.json, day_start = excluded.day_start'
+  if (list.length === 1) { const [f] = list; await d.runAsync(sql, f.date, f.dayStart, JSON.stringify(f)); return }
+  await d.withTransactionAsync(async () => {
+    const s = await d.prepareAsync(sql)
+    try { for (const f of list) await s.executeAsync(f.date, f.dayStart, JSON.stringify(f)) } finally { await s.finalizeAsync() }
+  })
+}
 export async function allFacts() { return (await (await db()).getAllAsync<{ json: string }>('SELECT json FROM facts ORDER BY day_start')).map(r => JSON.parse(r.json) as DayFacts) }
 export async function factsBefore(dayStart: number, n: number) { return (await (await db()).getAllAsync<{ json: string }>('SELECT json FROM facts WHERE day_start < ? ORDER BY day_start DESC LIMIT ?', dayStart, n)).map(r => JSON.parse(r.json) as DayFacts) }
 

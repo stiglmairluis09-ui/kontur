@@ -1,4 +1,4 @@
-import { FileSource, hasNative, METRICS, nativePlatform, NativeSource, parseExport, planNight, scoreDays, stressBins, trainingOptions, type Day, type DayRecords, type Goals, type HealthSource, type JournalDay, type MetricKey, type RecordType, type SourceStatus, type StressBin, type Track } from '@core'
+import { dayStartOf, FileSource, hasNative, latestIndex, METRICS, nativePlatform, NativeSource, parseExport, planNight, scoreDays, stressBins, trainingOptions, type Day, type DayFacts, type DayRecords, type Goals, type HealthSource, type JournalDay, type MetricKey, type RecordType, type SourceStatus, type StressBin, type Track } from '@core'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { DemoSource, type Scenario } from './sample/demo'
 
@@ -7,71 +7,116 @@ export interface Settings { name: string; hour12: boolean | null; goals: Goals; 
   wake: { work: number | null; free: number | null }
   /** Loads streets around your routes from the internet */
   streets: boolean
+  /** What the dashboard on the start screen shows, in this order */
+  tiles: MetricKey[]
+  /** Stays with sample data after a restart, until you connect a source */
+  sample: boolean
 }
-const DEFAULTS: Settings = { name: '', hour12: null, goals: { sleepMin: 465, steps: 9000, activeKcal: 600, activeMin: 45 }, maxHr: 188, motion: true, haptics: true, wake: { work: null, free: null }, streets: false }
+const DEFAULTS: Settings = {
+  name: '', hour12: null, goals: { sleepMin: 465, steps: 9000, activeKcal: 600, activeMin: 45 }, maxHr: 188, motion: true, haptics: true, wake: { work: null, free: null }, streets: false,
+  tiles: ['hrv', 'rhr', 'steps', 'activeKcal', 'rr', 'sleepMin'], sample: false,
+}
 const KEY = 'kontur.settings.v1'
-const load = (): Settings => { try { const j = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...j, goals: { ...DEFAULTS.goals, ...j.goals }, wake: { ...DEFAULTS.wake, ...j.wake } } } catch { return DEFAULTS } }
+const merge = (j: Partial<Settings>): Settings => ({ ...DEFAULTS, ...j, goals: { ...DEFAULTS.goals, ...j.goals }, wake: { ...DEFAULTS.wake, ...j.wake }, tiles: Array.isArray(j.tiles) ? j.tiles.filter(k => k in METRICS) : DEFAULTS.tiles })
+const load = (): Settings => { try { return merge(JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { return DEFAULTS } }
 
-export interface State { phase: 'loading' | 'ready' | 'error'; progress: number; error: string | null; days: Day[]; status: SourceStatus | null; settings: Settings; now: number; rev: number; scenario: Scenario; journal: JournalDay[] }
+export interface State {
+  phase: 'loading' | 'ready' | 'error'; progress: number; error: string | null
+  days: Day[]; status: SourceStatus | null; settings: Settings; now: number; rev: number; scenario: Scenario; journal: JournalDay[]
+  /** The day you look at. Null follows the newest day. */
+  at: string | null
+  /** State of the phone's own source, also while sample data is shown */
+  phone: SourceStatus | null
+}
 
 class Store {
   source: HealthSource | null = null
-  state: State = { phase: 'loading', progress: 0, error: null, days: [], status: null, settings: load(), now: Date.now(), rev: 0, scenario: 'typical', journal: [] }
-  private wait: ReturnType<typeof setTimeout> | undefined
-  private subs = new Set<() => void>(); private off = () => {}; private cache = new Map<string, Promise<DayRecords | null>>()
+  /** The bridge to the app around this page. Null in a browser. */
+  phone: NativeSource | null = null
+  state: State = { phase: 'loading', progress: 0, error: null, days: [], status: null, settings: load(), now: Date.now(), rev: 0, scenario: 'typical', journal: [], at: null, phone: null }
+  private wait: ReturnType<typeof setTimeout> | undefined; private tick: ReturnType<typeof setInterval> | undefined
+  private subs = new Set<() => void>(); private off = () => {}; private cache = new Map<string, Promise<DayRecords | null>>(); private seen: DayFacts[] | null = null
   get = () => this.state
   sub = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f) } }
   private set(p: Partial<State>) { this.state = { ...this.state, ...p }; this.subs.forEach(f => f()) }
 
-  async start(source?: HealthSource) {
-    this.off(); this.source?.dispose(); this.cache.clear()
+  async start() {
     this.set({ phase: 'loading', progress: 0, error: null })
     try {
-      const fixed = (window as { __NOW?: number }).__NOW
-      const s = source ?? (hasNative() ? new NativeSource() : new DemoSource(fixed ? () => fixed : Date.now))
-      await s.init(p => this.set({ progress: p }))
-      this.source = s; this.off = s.subscribe(() => this.refresh()); this.refresh(); this.set({ journal: await s.journal().catch(() => []), phase: 'ready', progress: 1 })
+      if (hasNative() && !this.phone) {
+        const p = new NativeSource(); await p.init(); this.phone = p; p.subscribe(() => this.set({ phone: p.status() })); this.set({ phone: p.status() })
+        if (p.prefs) { try { this.set({ settings: merge(JSON.parse(p.prefs)) }) } catch { /* unreadable settings: keep the defaults */ } } else this.keep()
+      }
+      await this.use(this.phone && !this.state.settings.sample ? this.phone : this.demo())
+      this.tick ??= setInterval(this.clock, 30_000); document.addEventListener('visibilitychange', this.clock)
     } catch (e) { this.set({ phase: 'error', error: e instanceof Error ? e.message : 'The data source did not answer.' }) }
+    // The splash screen stays until the first screen is painted
+    if (this.phone) requestAnimationFrame(() => requestAnimationFrame(() => void this.phone!.call({ type: 'ready' }).catch(() => {})))
   }
+  private demo() { const fixed = (window as { __NOW?: number }).__NOW; return new DemoSource(fixed ? () => fixed : Date.now) }
+  private clock = () => { if (!document.hidden && this.source) this.set({ now: this.source.now() }) }
+  private async use(s: HealthSource) {
+    this.off(); if (this.source && this.source !== this.phone && this.source !== s) this.source.dispose()
+    this.cache.clear(); this.seen = null
+    if (s !== this.phone) { this.set({ phase: 'loading', progress: 0 }); await s.init(p => this.set({ progress: p })) }
+    this.source = s; this.off = s.subscribe(() => this.refresh()); this.refresh()
+    this.set({ journal: await s.journal().catch(() => []), at: null, phase: 'ready', progress: 1 })
+  }
+  /** The stored days stay on screen while a sync runs. They are only calculated again when new ones arrived. */
   private refresh() {
-    const s = this.source!
-    const st = s.status()
-    if (st.sync !== 'syncing') this.cache.clear()
-    this.set({ status: st, now: s.now(), ...(st.sync === 'syncing' ? {} : { days: scoreDays(s.facts(), this.state.settings.goals), rev: this.state.rev + 1 }) })
+    const s = this.source!, facts = s.facts(), fresh = facts !== this.seen; this.seen = facts
+    if (fresh) this.cache.clear()
+    this.set({ status: s.status(), now: s.now(), ...(fresh ? { days: scoreDays(facts, this.state.settings.goals), rev: this.state.rev + 1 } : {}) })
   }
-  records(date: string) { let p = this.cache.get(date); if (!p) { p = this.source?.records(date) ?? Promise.resolve(null); this.cache.set(date, p) } return p }
+  records(date: string) { let p = this.cache.get(date); if (!p) { p = this.source?.records(date) ?? Promise.resolve(null); this.cache.set(date, p); p.catch(() => this.cache.delete(date)) } return p }
   track(date: string, id: string, ask = false): Promise<Track | null> { return this.source?.track(date, id, ask) ?? Promise.resolve(null) }
+  /** Shows another day on every page. The newest one is remembered as "newest", so tomorrow opens with tomorrow. */
+  pick(date: string | null) { const n = this.state.days[latestIndex(this.state.days)]?.date; this.set({ at: date === n ? null : date }) }
   async note(d: JournalDay) {
     this.set({ journal: [...this.state.journal.filter(q => q.date !== d.date), d].sort((a, b) => a.date.localeCompare(b.date)) })
     await this.source?.saveJournal(d)
   }
+  private keep() {
+    const j = JSON.stringify(this.state.settings)
+    try { localStorage.setItem(KEY, j) } catch { /* private mode: keep in memory */ }
+    if (this.phone) { clearTimeout(this.wait); this.wait = setTimeout(() => void this.phone!.call({ type: 'savePrefs', prefs: j }).catch(() => {}), 250) }
+  }
+  private slow: ReturnType<typeof setTimeout> | undefined
   settings(p: Partial<Settings>) {
     const settings = { ...this.state.settings, ...p }
-    try { localStorage.setItem(KEY, JSON.stringify(settings)) } catch { /* private mode: keep in memory */ }
-    this.set({ settings, ...(p.goals && this.source ? { days: scoreDays(this.source.facts(), settings.goals) } : {}) })
+    this.set({ settings, ...(p.goals && this.source ? { days: scoreDays(this.source.facts(), settings.goals) } : {}) }); this.keep()
     // Recalculates every day on the phone, so wait until the slider rests
-    if (p.maxHr) { clearTimeout(this.wait); this.wait = setTimeout(() => void this.native()?.call({ type: 'setMaxHr', maxHr: p.maxHr! }).catch(() => {}), 900) }
+    if (p.maxHr) { clearTimeout(this.slow); this.slow = setTimeout(() => void this.phone?.call({ type: 'setMaxHr', maxHr: p.maxHr! }).catch(() => {}), 900) }
   }
-  async scenario(s: Scenario) { if (this.source instanceof DemoSource) { this.set({ scenario: s }); await this.source.setScenario(s) } }
+  async scenario(s: Scenario) { if (this.source instanceof DemoSource) { this.set({ scenario: s, at: null }); await this.source.setScenario(s) } }
   async grant(types: RecordType[], on: boolean) { if (this.source instanceof DemoSource) await this.source.setGranted(types, on); else if (on) await this.source?.requestPermissions(types) }
   sync() { return this.source?.sync() }
-  /** Leaves sample or imported data and returns to the phone's health data. Only possible inside the app. */
-  own() { return this.start(new NativeSource()) }
-  async sample() { await this.start(new DemoSource()) }
-  async importFile(text: string) { await this.start(new FileSource(parseExport(text), this.state.settings.maxHr)) }
-  async google(clientId: string) { await this.native()?.call({ type: 'googleSignIn', clientId }) }
-  /** Deletes everything in the app, the journal included. Your health data itself stays where it is. */
-  async wipe() { await this.native()?.call({ type: 'wipe' }); this.set({ journal: [] }) }
-  native() { return this.source instanceof NativeSource ? this.source : null }
+  /** Google's account picker or the sheet of the phone's health store. Afterwards your own data is on screen. */
+  async connect(kind: 'google' | 'phone', o: { types?: RecordType[]; clientId?: string } = {}) {
+    const p = this.phone; if (!p) throw new Error('This works inside the Kontur app.')
+    if (kind === 'google') await p.call({ type: 'googleSignIn', ...(o.clientId ? { clientId: o.clientId } : {}) }); else await p.requestPermissions(o.types ?? [])
+    await this.own()
+  }
+  /** Leaves sample or imported data and returns to the phone's own */
+  async own() { this.settings({ sample: false }); if (this.phone && this.source !== this.phone) await this.use(this.phone) }
+  async sample() { this.settings({ sample: true }); await this.use(this.demo()) }
+  async importFile(text: string) { await this.use(new FileSource(parseExport(text), this.state.settings.maxHr)) }
+  /** Deletes everything in the app, journal and settings included. Your health data itself stays where it is. */
+  async wipe() { await this.phone?.wipe(); this.set({ journal: [], settings: DEFAULTS, at: null }); this.keep() }
 }
 export const store = new Store()
 export { hasNative }
 /** Name of the place your data comes from on this device */
-export const hub = () => store.state.status?.kind === 'google-health' ? 'Google Health' : ({ ios: 'Apple Health', android: 'Health Connect', web: 'Health Connect or Apple Health' })[nativePlatform() ?? 'web']
+export const hub = () => ({ 'google-health': 'Google Health', 'apple-health': 'Apple Health', 'health-connect': 'Health Connect' } as Record<string, string>)[store.state.status?.kind ?? ''] ?? 'your health app'
 export const onIphone = () => nativePlatform() === 'ios'
-export const isApple = () => onIphone() && store.state.status?.kind !== 'google-health'
 export const isNative = (k: string | undefined) => k === 'health-connect' || k === 'apple-health' || k === 'google-health'
 export const useStore = () => useSyncExternalStore(store.sub, store.get)
+
+/** The day on screen, with all days up to it */
+export function useDay() {
+  const { days, at, now } = useStore(), start = dayStartOf(now)
+  return useMemo(() => { const n = at ? days.findIndex(d => d.date === at) : -1, i = n >= 0 ? n : latestIndex(days), d = days[i] as Day | undefined; return { d, i, upto: days.slice(0, i + 1), today: !!d && d.dayStart === start } }, [days, at, start])
+}
 /** Safe to call in render: re-renders when the source changes. */
 export function useRecords(date: string | undefined) {
   const { rev } = useStore(); const [r, set] = useState<{ date: string; data: DayRecords | null } | null>(null)
@@ -120,16 +165,28 @@ export const full = (k: MetricKey, v: number | null) => { const [a, b] = parts(k
 /* ---------- Small helpers ---------- */
 export function haptic(style: 'tick' | 'soft' | 'success' = 'tick') {
   if (!store.state.settings.haptics) return
-  const n = store.native()
-  if (n) { void n.call({ type: 'haptic', style }).catch(() => {}); return }
+  if (store.phone) { void store.phone.call({ type: 'haptic', style }).catch(() => {}); return }
   try { navigator.vibrate?.(style === 'tick' ? 6 : style === 'soft' ? 12 : [10, 40, 16]) } catch { /* unsupported */ }
 }
 export const reduced = () => !store.state.settings.motion || matchMedia('(prefers-reduced-motion: reduce)').matches
 export function useMedia(q: string) { const m = useMemo(() => matchMedia(q), [q]); return useSyncExternalStore(f => { m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, () => m.matches) }
 
 /* ---------- Routing on the plain hash ---------- */
-export const useRoute = () => useSyncExternalStore(f => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, () => location.hash.slice(1) || 'home')
-let depth = 0
-addEventListener('hashchange', () => { depth++; void store.native()?.call({ type: 'route', route: location.hash.slice(1) || 'home' }).catch(() => {}) })
+const here = () => location.hash.slice(1) || 'home'
+export const useRoute = () => useSyncExternalStore(f => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, here)
+/** The pages you came through. Going back finds a page where you left it. */
+const trail = [here()], scroll = new Map<string, number>()
+let swapping = false
+export let returned = false
+addEventListener('scroll', () => { scroll.set(trail[trail.length - 1], window.scrollY) }, { passive: true })
+addEventListener('hashchange', () => {
+  const r = here(); returned = !swapping && trail[trail.length - 2] === r
+  if (swapping) trail[trail.length - 1] = r; else if (returned) trail.pop(); else { trail.push(r); scroll.delete(r) }
+  swapping = false
+  void store.phone?.call({ type: 'route', route: r }).catch(() => {})
+})
+export const scrollOf = (r: string) => (returned ? scroll.get(r) ?? 0 : 0)
+/** Changes the page without adding a step to go back through, for tabs inside a page */
+export const swap = (r: string) => { if (r === here()) return; haptic(); swapping = true; location.replace(`#${r}`) }
 export const go = (r: string) => { haptic(); location.hash = r }
-export const back = (parent = 'home') => { haptic(); if (depth > 0) { depth -= 2; history.back() } else location.hash = parent }
+export const back = (parent = 'home') => { haptic(); if (trail.length > 1) history.back(); else location.replace(`#${parent}`) }

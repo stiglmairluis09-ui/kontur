@@ -192,6 +192,7 @@ export async function facts(): Promise<DayFacts[]> {
   for (let t = list[0].dayStart; t <= now; t = addDays(t, 1)) out.push(by.get(t) ?? blank(t))
   return out
 }
+export const stored = (date: string) => records(date)
 export async function records(date: string) { const [y, m, d] = date.split('-').map(Number); return dayRecords(new Date(y, m - 1, d).getTime()) }
 export async function setMaxHr(v: number) { await db.setKv('maxHr', String(Math.round(v))); await recompute(); emit('changed') }
 export async function wipe() { await running; await db.wipe(); await db.setKv('paused', '1'); state = 'idle'; lastError = null; emit('changed') }

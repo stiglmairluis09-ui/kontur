@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const keys = vi.hoisted(() => new Map<string, string>())
-const g = vi.hoisted(() => ({ reqs: [] as { path: string; q: URLSearchParams; body: any }[], auth: null as URLSearchParams | null, scopes: [] as string[], user: 'u1', good: 'a1', n: 1, dead: false, off: false, limit: 0, deny: '' as string, disabled: false, hang: false, answer: null as null | ((u: URL) => string), points: {} as Record<string, any[]>, roll: {} as Record<string, any[]>, revoked: [] as string[], entitled: true, tcx: {} as Record<string, string | number> }))
+const g = vi.hoisted(() => ({ reqs: [] as { path: string; q: URLSearchParams; body: any }[], auth: null as URLSearchParams | null, scopes: [] as string[], user: 'u1', mail: 'me@example.com', noRefresh: false, built: '', good: 'a1', n: 1, dead: false, off: false, limit: 0, deny: '' as string, disabled: false, hang: false, answer: null as null | ((u: URL) => string), points: {} as Record<string, any[]>, roll: {} as Record<string, any[]>, revoked: [] as string[], entitled: true, tcx: {} as Record<string, string | number> }))
 vi.mock('react-native', () => ({ Linking: { openURL: async () => {}, openSettings: async () => {} }, Platform: { OS: 'ios' } }))
 vi.mock('expo-secure-store', () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (k: string) => keys.get(k) ?? null, setItemAsync: async (k: string, v: string) => { keys.set(k, v) } }))
 vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, CryptoEncoding: { BASE64: 'base64' }, getRandomBytesAsync: async (n: number) => crypto.getRandomValues(new Uint8Array(n)), digestStringAsync: async (_: string, s: string) => createHash('sha256').update(s).digest('base64') }))
 vi.mock('expo-web-browser', () => ({ openAuthSessionAsync: async (url: string, back: string) => { const u = new URL(url); g.auth = u.searchParams; const a = g.answer ? g.answer(u) : `${back}?state=${u.searchParams.get('state')}&code=4%2F0Ab&scope=x`; return a ? { type: 'success', url: a } : { type: 'cancel' } } }))
 vi.mock('@kingstinct/react-native-healthkit', () => ({ AuthorizationRequestStatus: { unnecessary: 2 }, UpdateFrequency: { hourly: 2 }, isHealthDataAvailable: () => true, isObjectTypeAvailable: () => true, isProtectedDataAvailable: () => true, getRequestStatusForAuthorization: async () => 2, requestAuthorization: async () => { if (!g.entitled) throw new Error('Missing com.apple.developer.healthkit entitlement.') }, queryCategorySamples: async () => [], queryQuantitySamples: async () => [], queryWorkoutSamples: async () => [], queryStatisticsCollectionForQuantity: async () => [], subscribeToChanges: () => ({ remove: () => true }), configureBackgroundTypes: async () => true, clearBackgroundTypes: async () => true }))
 vi.mock('../mobile/src/db', () => import('./stubs/memdb'))
+vi.mock('../mobile/src/config', () => ({ get GOOGLE_CLIENT_ID() { return g.built } }))
 const json = (o: unknown, status = 200, h = {}) => new Response(JSON.stringify(o), { status, headers: h })
 vi.stubGlobal('fetch', async (url: string, o: any = {}) => {
   if (g.off) throw new TypeError('Network request failed')
@@ -20,7 +21,7 @@ vi.stubGlobal('fetch', async (url: string, o: any = {}) => {
     expect(b.has('client_secret')).toBe(false)
     if (b.get('grant_type') === 'authorization_code') { expect(createHash('sha256').update(b.get('code_verifier')!).digest('base64url')).toBe(g.auth!.get('code_challenge')); expect(b.get('code')).toBe('4/0Ab'); g.dead = false }
     if (g.dead) return json({ error: 'invalid_grant' }, 400)
-    g.good = `a${++g.n}`; return json({ access_token: g.good, expires_in: 3599, scope: g.scopes.join(' '), ...(b.get('grant_type') === 'authorization_code' ? { refresh_token: `r${g.n}` } : {}) })
+    g.good = `a${++g.n}`; return json({ access_token: g.good, expires_in: 3599, scope: ['openid', 'https://www.googleapis.com/auth/userinfo.email', ...g.scopes].join(' '), ...(b.get('grant_type') === 'authorization_code' ? { ...(g.noRefresh ? {} : { refresh_token: `r${g.n}` }), id_token: `x.${Buffer.from(JSON.stringify({ email: g.mail })).toString('base64url')}.y` } : {}) })
   }
   expect(u.host).toBe('health.googleapis.com')
   if (g.hang) return new Promise((_, no) => o.signal.addEventListener('abort', () => no(new DOMException('Aborted', 'AbortError'))))
@@ -51,16 +52,38 @@ const rhr = (ago: number, v: number) => { const d = new Date(addDays(today, -ago
 const login = async () => { await health.googleSignIn(` ${ID} `); await health.sync() }
 beforeEach(async () => {
   if (mem.kv.get('backend') === 'google') await health.googleSignOut(); await health.sync()
-  await wipe(); Object.assign(g, { reqs: [], scopes: Object.values(SCOPES), user: 'u1', dead: false, off: false, limit: 0, deny: '', disabled: false, hang: false, answer: null, points: {}, roll: {}, revoked: [], entitled: true, tcx: {} })
+  await wipe(); Object.assign(g, { reqs: [], scopes: Object.values(SCOPES), user: 'u1', mail: 'me@example.com', noRefresh: false, built: '', dead: false, off: false, limit: 0, deny: '', disabled: false, hang: false, answer: null, points: {}, roll: {}, revoked: [], entitled: true, tcx: {} })
 })
 
 describe('Google Health on iPhone', () => {
+  it('needs nothing but the account when the app was built with a client', async () => {
+    await expect(health.googleSignIn()).rejects.toThrow(/without Google access/); expect((await health.status()).google).toEqual({ ready: false, signedIn: false, account: null })
+    g.built = '9-zz.apps.googleusercontent.com'; expect((await health.status()).google!.ready).toBe(true); g.roll.steps = [steps(0, 10)]; await health.googleSignIn(); await health.sync(); expect(g.auth!.get('client_id')).toBe(g.built); expect(g.auth!.get('redirect_uri')).toBe('com.googleusercontent.apps.9-zz:/oauth2redirect'); expect(got(0).steps).toBe(10)
+  })
   it('signs in without a secret and imports a year', async () => {
     g.roll.steps = Array.from({ length: 365 }, (_, i) => steps(i, 1000 + i)); g.points['daily-resting-heart-rate'] = Array.from({ length: 300 }, (_, i) => rhr(i, 50 + (i % 5))); await login()
     expect(g.auth!.get('redirect_uri')).toBe('com.googleusercontent.apps.123-abc:/oauth2redirect'); expect(g.auth!.get('client_id')).toBe(ID)
     expect([got(0).steps, got(100).steps, got(364).steps]).toEqual([1000, 1100, 1364]); expect(got(299).rhr).toBe(54)
-    const s = await health.status(); expect(s).toMatchObject({ kind: 'google-health', hrv: 'rmssd', error: null, sync: 'idle', google: { clientId: ID, signedIn: true } }); expect(s.types.find(t => t.type === 'Steps')).toMatchObject({ granted: true, source: 'Google Health' }); expect(s.types.find(t => t.type === 'BloodPressure')!.granted).toBe(false)
+    const s = await health.status(); expect(s).toMatchObject({ kind: 'google-health', hrv: 'rmssd', error: null, sync: 'idle', progress: null, google: { ready: true, signedIn: true, account: 'me@example.com' } }); expect(s.types.find(t => t.type === 'Steps')).toMatchObject({ granted: true, source: 'Google Health' }); expect(s.types.find(t => t.type === 'BloodPressure')!.granted).toBe(false)
     expect(JSON.stringify([...mem.kv])).not.toMatch(/"r\d+"|"a\d+"/)
+  })
+  it('shows the accounts first and asks for consent only once', async () => {
+    g.roll.steps = [steps(0, 10)]; const id = '77-new.apps.googleusercontent.com'; await health.googleSignIn(id); await health.sync(); expect(g.auth!.get('prompt')).toBe('select_account consent'); expect(g.auth!.get('scope')).toMatch(/^openid email /); expect(g.auth!.get('login_hint')).toBeNull()
+    // The app remembers its client, so nothing has to be entered again
+    await health.googleSignIn(); await health.sync(); expect(g.auth!.get('client_id')).toBe(id); expect(g.auth!.get('prompt')).toBe('select_account'); expect(g.auth!.get('login_hint')).toBe('me@example.com'); expect(got(0).steps).toBe(10)
+    g.noRefresh = true; await expect(health.googleSignIn()).rejects.toThrow(/once more/); g.noRefresh = false; await health.googleSignIn(); expect(g.auth!.get('prompt')).toBe('select_account consent'); await health.sync(); expect((await health.status()).error).toBeNull()
+  })
+  it('has something to show before the history is complete', async () => {
+    const seen: { days: number; steps: number | null; rhr: number | null; progress: any }[] = []
+    g.roll.steps = Array.from({ length: 365 }, (_, i) => steps(i, 1000 + i)); g.points['daily-resting-heart-rate'] = Array.from({ length: 300 }, (_, i) => rhr(i, 50))
+    const off = health.onChange(async w => { if (w === 'changed') { const f = await health.facts(), l = f[f.length - 1]; seen.push({ days: f.filter(d => d.steps !== null).length, steps: l?.steps ?? null, rhr: l?.rhr ?? null, progress: (await health.status()).progress }) } })
+    await login(); await new Promise(r => setTimeout(r, 5)); off(); const own = seen.filter(q => q.rhr !== null)
+    // Nightly values of the year, then three days, then two weeks at a time
+    expect(own[0]).toMatchObject({ days: 0, rhr: 50 }); expect(own[1]).toMatchObject({ days: 3, steps: 1000 }); expect(own.find(q => q.days > 3)!.days).toBe(17); expect(own[1].progress).toEqual({ done: 3, total: 365 }); expect(own[own.length - 1]).toMatchObject({ days: 365, progress: null })
+  })
+  it('gives the first screen what is stored, without asking Google', async () => {
+    g.roll.steps = [steps(0, 10), steps(60, 600)]; await login(); g.reqs = []; g.hang = true
+    expect((await health.facts()).length).toBe(61); expect((await health.stored(dateKey(today)))!.steps[0].v).toBe(10); expect(await health.stored(dateKey(addDays(today, -60)))).toBeNull(); expect(g.reqs).toEqual([])
   })
   it('reads only the last days afterwards and corrects them', async () => {
     g.roll.steps = [steps(0, 10), steps(1, 20)]; await login(); g.reqs = []; g.roll.steps = [steps(0, 15)]; await health.sync(); expect([got(0).steps, got(1).steps]).toEqual([15, null]); expect(g.reqs.length).toBeLessThan(25)
@@ -70,12 +93,15 @@ describe('Google Health on iPhone', () => {
     expect((await health.records(dateKey(addDays(today, -60)))).steps[0].v).toBe(600)
     g.off = true; await health.sync(); expect((await health.status()).error).toMatch(/No internet/); expect((await health.facts()).length).toBe(61); await expect(health.records(dateKey(addDays(today, -60)))).rejects.toThrow()
   })
+  it('tries once more when the connection broke off', async () => {
+    g.roll.steps = [steps(0, 10)]; await login(); g.roll.steps = [steps(0, 12)]; g.off = true; setTimeout(() => { g.off = false }, 300); await health.sync(); expect((await health.status()).error).toBeNull(); expect(got(0).steps).toBe(12)
+  })
   it('renews the access once for all requests and waits when Google asks to', async () => {
     g.roll.steps = [steps(0, 10)]; await login(); const n = g.n; g.good = 'expired-now'; g.limit = 3; g.roll.steps = [steps(0, 11)]; await health.sync(); expect(got(0).steps).toBe(11); expect(g.n - n).toBeLessThanOrEqual(2); expect((await health.status()).error).toBeNull()
   })
   it('asks to sign in again when Google ended the session, and continues without a new import', async () => {
     g.roll.steps = [steps(200, 10)]; await login(); g.good = 'x'; g.dead = true; await health.sync()
-    expect(await health.status()).toMatchObject({ sync: 'error', error: expect.stringMatching(/Sign in again/), google: { clientId: ID, signedIn: false } }); expect(got(200).steps).toBe(10)
+    expect(await health.status()).toMatchObject({ sync: 'error', error: expect.stringMatching(/Choose your account again/), google: { ready: true, signedIn: false, account: null } }); expect(got(200).steps).toBe(10)
     g.reqs = []; await login(); expect((await health.status()).error).toBeNull(); expect(got(200).steps).toBe(10); expect(g.reqs.length).toBeLessThan(40)
   })
   it('starts empty for another Google account', async () => {
@@ -96,7 +122,7 @@ describe('Google Health on iPhone', () => {
   })
   it('stops at once when you sign out during the import', async () => {
     g.hang = true; const p = health.googleSignIn(ID); await new Promise(r => setTimeout(r, 20)); cancel(); await p; await new Promise(r => setTimeout(r, 20)); await health.googleSignOut()
-    expect(g.revoked.length).toBe(1); expect(await health.status()).toMatchObject({ kind: 'apple-health', google: { clientId: ID, signedIn: false } }); expect(mem.facts.size).toBe(0)
+    expect(g.revoked.length).toBe(1); expect(await health.status()).toMatchObject({ kind: 'apple-health', google: { ready: true, signedIn: false } }); expect(mem.facts.size).toBe(0)
   })
   it('explains a sideloaded copy and leaves Google Health connected', async () => {
     g.roll.steps = [steps(0, 10)]; await login(); g.entitled = false; await expect(health.askFor(['Steps'])).rejects.toThrow(/sideloading/); expect((await health.status()).kind).toBe('google-health'); expect(got(0).steps).toBe(10)
@@ -114,6 +140,10 @@ describe('Google Health routes', () => {
   it('fetches each route once, also the old ones', async () => {
     g.tcx.a = run('a', 1); g.tcx.b = run('b', 200); await login(); expect(session(1)).toMatchObject({ route: 'yes', climbM: 41 }); expect(session(1).splits.length).toBe(5); expect(session(200).route).toBe('yes'); expect(files()).toBe(2)
     expect((await health.track('', 'users/42/dataTypes/exercise/dataPoints/b', false))!.t.length).toBeGreaterThan(200); await health.sync(); expect(files()).toBe(2)
+  })
+  it('shows a session before its route has arrived', async () => {
+    const seen: (string | undefined)[] = [], off = health.onChange(async w => { if (w === 'changed') { const q = got(1)?.workouts[0]; if (q) seen.push(q.route) } })
+    g.tcx.a = run('a', 1); await login(); await new Promise(r => setTimeout(r, 5)); off(); expect(seen[0]).toBeUndefined(); expect(seen[seen.length - 1]).toBe('yes')
   })
   it('asks for the right to read locations and lives without it', async () => {
     g.scopes = [SCOPES.activity]; g.tcx.a = run('a', 1); await login(); expect(g.auth!.get('scope')).toContain('googlehealth.location.readonly'); expect(files()).toBe(0); expect(session(1)).toMatchObject({ type: 'Run', distanceKm: 5, movingSec: 1741 }); expect(session(1).route).toBeUndefined(); expect((await health.status()).error).toBeNull()

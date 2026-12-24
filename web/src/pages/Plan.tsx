@@ -1,20 +1,20 @@
-import { addDays, expectNight, lastStart, MIN, nextStep, plannedStrain, word, type Day, type DayRecords, type NightPlan, type Option } from '@core'
+import { addDays, expectNight, lastStart, MIN, nextStep, plannedStrain, word, type Day, type NightPlan, type Option } from '@core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dial } from '../charts/Dial'
-import { date, dur, go, haptic, reduced, store, time, usePlan, useStore } from '../store'
+import { back, date, dur, haptic, reduced, store, time, usePlan, useRecords, useStore } from '../store'
 import { Bar, C, Chev, Empty, Head, Seg, SPORT, SportIcon } from '../ui'
 
-export function Plan({ records }: { records: DayRecords | null | undefined }) {
-  const { days, settings, now } = useStore(), { plan, free, options } = usePlan(), d = days[days.length - 1], [bedSet, setBed] = useState<number | null>(null)
+export function Plan() {
+  const { days, settings, now } = useStore(), { plan, free, options } = usePlan(), d = days[days.length - 1], records = useRecords(d?.date), [bedSet, setBed] = useState<number | null>(null)
   useEffect(() => { setBed(null) }, [plan?.morning, plan?.wake])
   if (!plan || !d) return null
-  if (!days.slice(-21).some(q => q.sleep)) return <><header className="top"><h1>Your day ahead</h1></header><Empty title="Planning needs a few nights" text="Kontur works out your bedtime from how you usually sleep. Wear your watch for a few nights, or allow access to sleep." action={<a className="btn" href="#profile">Check permissions</a>} />{options.length > 0 && <Training d={d} options={options} plan={plan} now={now} />}</>
+  if (!days.slice(-21).some(q => q.sleep)) return <><Bar title="Tonight" /><Empty title="Planning needs a few nights" text="Kontur works out your bedtime from how you usually sleep. Wear your watch for a few nights, or allow access to sleep." action={<a className="btn" href="#settings-source">Check permissions</a>} />{options.length > 0 && <Training d={d} options={options} plan={plan} now={now} />}</>
   const bed = bedSet ?? plan.bed, x = expectNight(days, plan, bed, plan.wake), key = free ? 'free' : 'work', left = (plan.bed - now) / 3_600_000, evening = left < 5
   const setWake = (t: number) => store.settings({ wake: { ...settings.wake, [key]: Math.round((t - plan.morning) / MIN) } }), step = (k: number) => { haptic(); setWake(plan.wake + k * MIN) }
   const o = options[0], s = o && plannedStrain(d, o.perMin, 0), last = o && s?.reach && s.fit !== 'above' ? lastStart(plan, Math.max(20, s.reach[0])) : null
   const next = nextStep(d, plan, options, now)?.kind, title = left < 0.25 ? 'Time to put the phone away' : next === 'enough' ? 'You did more than enough, tonight is for recovery' : next === 'light' ? 'Keep it light and go to bed early' : next === 'train' ? 'There is still room for training today' : evening ? 'The day is done, now sleep well' : 'In balance so far, now protect your night'
   const train = <Training key="t" d={d} options={options} plan={plan} now={now} />
-  return <><header className="top"><h1>{title}</h1></header><div className="cols"><div className="stay">
+  return <><Bar title="Tonight" /><header className="top"><h1>{title}</h1></header><div className="cols"><div className="stay">
     <Dial now={now} plan={plan} bed={bed} wake={plan.wake} onBed={setBed} onWake={setWake} last={d.sleep} r={records} rest={d.rhr ?? d.base.rhr?.mean ?? 60} maxHr={settings.maxHr} train={last} label={bedSet === null ? 'Lights out' : 'If you go to bed at'} />
     <p className="legend"><span><i style={{ background: C.sleep }} />Tonight</span>{last !== null && last > now && <span><i className="dots" style={{ '--c': C.strain } as React.CSSProperties} />Training fits until {time(last)}</span>}<span><i className="thin" style={{ background: C.sleep }} />Last night and today, inside</span></p>
     <div className="wake"><span><b>Alarm on {date(plan.morning, { weekday: 'short' })}</b><small>{settings.wake[key] === null ? `Your usual time on ${free ? 'weekends' : 'workdays'}` : <>Set by you for {free ? 'weekends' : 'workdays'}. <button className="link" onClick={() => { haptic(); store.settings({ wake: { ...settings.wake, [key]: null } }) }}>Use your usual time</button></>}</small></span><div><button aria-label="Five minutes earlier" onClick={() => step(-5)}>−</button><output>{time(plan.wake)}</output><button aria-label="Five minutes later" onClick={() => step(5)}>+</button></div></div>
@@ -31,7 +31,7 @@ function Why({ plan }: { plan: NightPlan }) {
   const L = plan.parts.filter(p => p.min > 0), COL = [C.sleep, C.strain, C.alert, '#66708F'], tot = L.reduce((a, p) => a + p.min, 0), diff = plan.usualBed === null ? null : Math.round((plan.bed - addDays(plan.morning, 0)) / MIN - plan.usualBed)
   return <section><Head title="Why this bedtime" /><div className="stack" aria-hidden="true">{plan.parts.map((p, i) => p.min > 0 && <i key={p.label} style={{ flexGrow: p.min, background: COL[i] }} />)}</div>
     <ul className="sum">{plan.parts.map((p, i) => p.min > 0 && <li key={p.label}><i style={{ background: COL[i] }} /><span>{p.label}</span><b>{dur(p.min)}</b></li>)}<li className="total"><i /><span>In bed</span><b>{dur(tot)}</b></li></ul>
-    <p className="note">{diff === null ? '' : Math.abs(diff) < 15 ? 'That is close to your usual bedtime. ' : `That is ${dur(Math.abs(diff))} ${diff < 0 ? 'earlier' : 'later'} than your usual bedtime. `}Lying awake is what you usually needed over the last three weeks. The sleep goal is set in your profile.</p></section>
+    <p className="note">{diff === null ? '' : Math.abs(diff) < 15 ? 'That is close to your usual bedtime. ' : `That is ${dur(Math.abs(diff))} ${diff < 0 ? 'earlier' : 'later'} than your usual bedtime. `}Lying awake is what you usually needed over the last three weeks. You change the sleep goal under More.</p></section>
 }
 
 let keep: { id: string; min: number | null; effort: Effort } = { id: '', min: null, effort: 'usual' }
@@ -68,11 +68,11 @@ export function Breathe() {
   const [name, secs] = p.steps[i], x = q / secs, e = 0.5 - Math.cos(Math.PI * x) / 2, full = name === 'Breathe in' ? e : name === 'Breathe out' ? 1 - e : p.steps[i - 1]?.[0] === 'Breathe in' ? 1 : 0, gap = reduced() ? 4 : run ? 1.9 + 5 * full : 3.4
   const phase = Math.floor(t / len) * 10 + i; useEffect(() => { if (run && seen.current !== phase) { seen.current = phase; haptic('soft') } }, [phase, run])
   const rings = useMemo(() => Array.from({ length: 16 }, (_, j) => j), [])
-  return <><Bar title="Slow breathing" parent="plan" />
+  return <><Bar title="Slow breathing" parent="health" />
     <Seg label="Rhythm" items={PATTERNS.map(q => [q.id, q.name])} value={id} on={v => { setId(v); setT(0); setRun(false) }} />
     <button className="breathe" onClick={() => { haptic('soft'); if (done) setT(0); setRun(!run) }} aria-label={run ? 'Pause' : 'Start'}>
       <svg viewBox="-170 -170 340 340" aria-hidden="true">{rings.map(j => <circle key={j} r={58 + j * gap} style={{ opacity: 0.95 - j * 0.052 }} />)}{t > 0 && <circle className="prog" r="166" pathLength={100} strokeDasharray={`${Math.min(100, (t / TOTAL) * 100)} 100`} transform="rotate(-90)" />}</svg>
       <span><b>{done && !run ? 'Done' : run ? name : t > 0 ? 'Paused' : 'Start'}</b><small>{done && !run ? 'Two minutes' : run ? Math.ceil(secs - q) : `${Math.ceil((TOTAL - t) / 60)} min`}</small></span></button>
     <p className="quiet">Breathe through your nose and let the ring set the pace. If it feels uncomfortable, stop and breathe normally.</p>
-    {done && !run && <div className="row"><button className="btn main" onClick={() => go('plan')}>Back to your plan</button></div>}</>
+    {done && !run && <div className="row"><button className="btn main" onClick={() => back('health')}>Done</button></div>}</>
 }

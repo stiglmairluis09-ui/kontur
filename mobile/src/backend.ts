@@ -9,12 +9,14 @@ export interface Backend {
   resume(): Promise<void>
   facts(): Promise<DayFacts[]>
   records(date: string): Promise<DayRecords>
+  /** The same, but only from this phone. Null when it would need the internet. */
+  stored(date: string): Promise<DayRecords | null>
   /** GPS route of a session. With `ask`, Android may show its consent dialog. */
   track(date: string, id: string, ask: boolean): Promise<Track | null>
   setMaxHr(v: number): Promise<void>
   exportAll(journal: JournalDay[]): Promise<string>
   wipe(): Promise<void>
   /** Only on iPhone. On Android the Google Health app writes to Health Connect itself. */
-  googleSignIn?(clientId: string): Promise<void>
+  googleSignIn?(clientId?: string): Promise<void>
   googleSignOut?(): Promise<void>
 }

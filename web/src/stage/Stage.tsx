@@ -1,7 +1,7 @@
 import { reserve, STRESS_BIN, word, type Day, type DayRecords } from '@core'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { haptic, reduced, useStore } from '../store'
-import { C, Count } from '../ui'
+import { C, Chev, Count, levelOf, recColor } from '../ui'
 import { Engine, place, RINGS, type Box, type Circle, type RingKey, type Vitals } from './engine'
 
 interface Ctx { engine: Engine | null; failed: boolean; slot: (el: HTMLElement | null, focus: RingKey | null) => void }
@@ -22,14 +22,14 @@ export function vitals(d: Day | undefined, r: DayRecords | null | undefined, str
     for (let i = 0; i < 256; i++) if (n[i]) day[i] = Math.min(1, day[i] / n[i])
   }
   const b = d?.base.hrv
-  return { scores: [d?.sleepScore ?? null, d?.recovery ?? null, d?.strain ?? null], stress, hr: d?.hrLast?.v ?? null, rhr: d?.rhr ?? null, rr: d?.rr ?? null, fit: d?.target && d.strain !== null ? [d.target[0] / 100, d.target[1] / 100] : null, hrvLevel: d?.hrv && b ? Math.min(1, Math.max(0.05, 0.5 + (d.hrv - b.mean) / Math.max(b.sd, 1) / 4)) : 0.35, night, day }
+  return { scores: [d?.sleepScore ?? null, d?.recovery ?? null, d?.strain ?? null], level: levelOf(d?.recovery ?? null), stress, hr: d?.hrLast?.v ?? null, rhr: d?.rhr ?? null, rr: d?.rr ?? null, fit: d?.target && d.strain !== null ? [d.target[0] / 100, d.target[1] / 100] : null, hrvLevel: d?.hrv && b ? Math.min(1, Math.max(0.05, 0.5 + (d.hrv - b.mean) / Math.max(b.sd, 1) / 4)) : 0.35, night, day }
 }
 
 /** Owns the single canvas. Pages only place a slot; the rings travel to wherever it is. */
 export function StageHost({ data, className, children }: { data: Vitals; className?: string; children: ReactNode }) {
   const cv = useRef<HTMLCanvasElement>(null), [engine, setEngine] = useState<Engine | null>(null), [failed, setFailed] = useState(false)
   const cur = useRef<{ el: HTMLElement | null; focus: RingKey | null }>({ el: null, focus: null })
-  const { settings } = useStore()
+  const { settings, phase } = useStore(), shown = useRef(false)
   const measure = () => {
     if (!engine || !cv.current) return
     const { el, focus } = cur.current
@@ -38,7 +38,9 @@ export function StageHost({ data, className, children }: { data: Vitals; classNa
     engine.setView({ x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height }, focus)
   }
   const m = useRef(measure); m.current = measure
-  useEffect(() => { try { const e = new Engine(cv.current!); setEngine(e); return () => { e.destroy(); setEngine(null) } } catch { setFailed(true) } }, [])
+  // The first paint belongs to the data. The living rings take over a moment later.
+  useEffect(() => { if (phase !== 'ready' || engine || failed) return; const id = setTimeout(() => { try { setEngine(new Engine(cv.current!)) } catch { setFailed(true) } }, 90); return () => clearTimeout(id) }, [phase, engine, failed])
+  useEffect(() => () => engine?.destroy(), [engine])
   useEffect(() => {
     if (!engine || !cv.current) return
     const c = cv.current, fit = () => { engine.resize(c.clientWidth, c.clientHeight); m.current() }
@@ -49,13 +51,13 @@ export function StageHost({ data, className, children }: { data: Vitals; classNa
     return () => { ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', vis); mq.removeEventListener('change', mo) }
   }, [engine])
   useEffect(() => { if (engine) { engine.still = reduced(); engine.wake() } }, [engine, settings.motion])
-  useEffect(() => { engine?.setVitals(data) }, [engine, data])
+  useEffect(() => { if (!engine) return; engine.setVitals(data); if (!shown.current) { shown.current = true; engine.settle() } }, [engine, data])
   const slot = useRef<Ctx['slot']>((el, focus) => { cur.current = { el, focus }; m.current() }).current
   return <StageCtx.Provider value={{ engine, failed, slot }}><canvas ref={cv} className={`stage ${className ?? ''}`} aria-hidden="true" />{children}</StageCtx.Provider>
 }
 
 const LABEL: Record<RingKey, string> = { sleep: 'Sleep', recovery: 'Recovery', strain: 'Strain' }
-/** Three linked rings with their scores, or one large ring when `focus` is set. */
+/** Three rings side by side with their scores, or one large ring when `focus` is set. */
 export function RingHero({ d, focus = null }: { d: Day | undefined; focus?: RingKey | null }) {
   const ref = useRef<HTMLDivElement>(null), { slot, engine, failed } = useStage(), [box, setBox] = useState<Box | null>(null)
   useLayoutEffect(() => {
@@ -63,18 +65,17 @@ export function RingHero({ d, focus = null }: { d: Day | undefined; focus?: Ring
     const ro = new ResizeObserver(f); ro.observe(el); f(); return () => ro.disconnect()
   }, [focus, engine])
   useEffect(() => () => slot(null, null), [])
-  const p = box && place(box)
-  const vals: Record<RingKey, number | null> = { sleep: d?.sleepScore ?? null, recovery: d?.recovery ?? null, strain: d?.strain ?? null }
+  const p = box && place(box), vals: Record<RingKey, number | null> = { sleep: d?.sleepScore ?? null, recovery: d?.recovery ?? null, strain: d?.strain ?? null }
   const say: Record<RingKey, string> = { sleep: word.sleep(vals.sleep), recovery: word.recovery(vals.recovery), strain: word.strain(vals.strain) }
   return <div ref={ref} className={`hero ${focus ? 'focus' : ''}`}>
-    {failed && box && p && <FlatRings vals={vals} c={focus ? [p.focus] : p.rings} keys={focus ? [focus] : RINGS} w={box.w} h={box.h} />}
-    {p && !focus && RINGS.map((k, i) => { const c = p.rings[i], out = [[-0.1, -0.05], [0.1, -0.05], [0, 0.11]][i]; return <a key={k} className="ring" href={`#${k}`} onClick={() => { haptic('soft'); engine?.pulse(i) }} style={{ left: c.x - c.r, top: c.y - c.r, width: c.r * 2, height: c.r * 2, '--c': C[k], '--r': `${c.r}px`, '--dx': `${out[0] * c.r}px`, '--dy': `${out[1] * c.r}px` } as React.CSSProperties} aria-label={`${LABEL[k]} ${vals[k] ?? 'no data'}, ${say[k]}. Open details`}>
-      <b className={vals[k] === null ? 'none' : ''}><Count value={vals[k]} /></b><strong>{LABEL[k]}</strong><span>{say[k]}</span></a> })}
-    {p && focus && <div className="focusnum" style={{ top: p.focus.y, '--c': C[focus] } as React.CSSProperties}><b><Count value={vals[focus]} /></b><span>{say[focus]}</span></div>}
+    {box && p && <FlatRings gone={!!engine} vals={vals} c={focus ? [p.focus] : p.rings} keys={focus ? [focus] : RINGS} w={box.w} h={box.h} />}
+    {p && !focus && RINGS.map((k, i) => { const c = p.rings[i]; return <a key={k} className="ring" href={`#${k}`} onClick={() => { haptic('soft'); engine?.pulse(i) }} style={{ left: c.x - c.r, top: c.y - c.r, width: c.r * 2, height: c.r * 2, '--r': `${c.r}px` } as React.CSSProperties} aria-label={`${LABEL[k]} ${vals[k] ?? 'no data'}, ${say[k]}. Open details`}>
+      <b className={vals[k] === null ? 'none' : ''}><Count value={vals[k]} /></b><strong>{LABEL[k]}<Chev /></strong></a> })}
+    {p && focus && <div className="focusnum" style={{ top: p.focus.y }}><b><Count value={vals[focus]} /></b><span>{say[focus]}</span></div>}
   </div>
 }
-/** Fallback without WebGL2 */
-function FlatRings({ vals, c, keys, w, h }: { vals: Record<RingKey, number | null>; c: Circle[]; keys: RingKey[]; w: number; h: number }) {
-  return <svg className="flat" width={w} height={h} aria-hidden="true">{keys.map((k, i) => <g key={k} fill="none" stroke={C[k]} transform={`rotate(-90 ${c[i].x} ${c[i].y})`}>
-    <circle cx={c[i].x} cy={c[i].y} r={c[i].r} opacity=".25" strokeWidth="2" /><circle cx={c[i].x} cy={c[i].y} r={c[i].r} strokeWidth="9" strokeLinecap="round" pathLength={100} strokeDasharray={`${vals[k] ?? 0} 100`} /></g>)}</svg>
+/** What stands there until the canvas has drawn its first frame, and for browsers without WebGL2 */
+function FlatRings({ gone, vals, c, keys, w, h }: { gone: boolean; vals: Record<RingKey, number | null>; c: Circle[]; keys: RingKey[]; w: number; h: number }) {
+  return <svg className={`flat ${gone ? 'gone' : ''}`} width={w} height={h} aria-hidden="true">{keys.map((k, i) => <g key={k} fill="none" stroke={k === 'recovery' ? recColor(vals[k]) : C[k]} transform={`rotate(-90 ${c[i].x} ${c[i].y})`}>
+    <circle cx={c[i].x} cy={c[i].y} r={c[i].r} opacity=".25" strokeWidth="1.500" /><circle cx={c[i].x} cy={c[i].y} r={c[i].r} strokeWidth="6" strokeLinecap="round" pathLength={100} strokeDasharray={`${vals[k] ?? 0} 100`} /></g>)}</svg>
 }

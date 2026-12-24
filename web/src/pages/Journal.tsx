@@ -1,7 +1,7 @@
 import { addDays, dateKey, dayStartOf, effects, METRICS, MIN_DAYS, nameOf, ownTags, tagOf, TAGS, type Effect, type JournalDay, type MetricKey, type Tag } from '@core'
 import { useMemo, useState } from 'react'
 import { date, full, haptic, store, useStore } from '../store'
-import { Back, C, Check, Head, Plus, Seg, useSize } from '../ui'
+import { Back, Bar, C, Check, Head, Plus, Seg, useSize } from '../ui'
 
 /** Until the afternoon the open question is yesterday, because its evening shaped the night */
 export function openDay(now: number, j: JournalDay[]) { const t = dayStartOf(now), y = addDays(t, -1); return new Date(now).getHours() < 15 && !j.some(q => q.date === dateKey(y)) ? y : t }
@@ -24,7 +24,7 @@ export function Journal() {
   const end = Math.min(addDays(t, 3), today), week = Array.from({ length: 7 }, (_, i) => addDays(end, i - 6)), name = t === today ? 'today' : t === addDays(today, -1) ? 'yesterday' : `on ${date(t, { weekday: 'long' })}`
   const save = (d: JournalDay) => { haptic(); void store.note(d) }, e = entry ?? blank(key), groups = ['Evening', 'Body and mind'] as const
   const addOwn = () => { const n = add.trim(); if (!n) return; const g = tagOf(n.slice(0, 32)), known = TAGS.find(q => q.name.toLowerCase() === n.toLowerCase()); setAdd(''); save({ ...e, tags: [...new Set([...e.tags, (known ?? g).id])] }) }
-  return <><header className="top"><h1>What was {name === 'today' ? 'today' : name === 'yesterday' ? 'yesterday' : name.slice(3)} like?</h1></header><div className="cols"><div>
+  return <><Bar title="Journal" parent="more" /><header className="top"><h1>What was {name === 'today' ? 'today' : name === 'yesterday' ? 'yesterday' : name.slice(3)} like?</h1></header><div className="cols"><div>
     <div className="days"><button className="icon" aria-label="Earlier days" onClick={() => { haptic(); setT(addDays(t, -7)) }}><Back /></button>{week.map(d => { const j = by.get(dateKey(d)); return <button key={d} aria-pressed={d === t} aria-label={`${date(d)}${j ? ', noted' : ''}`} onClick={() => { haptic(); setT(d) }}><small>{date(d, { weekday: 'narrow' })}</small><b>{new Date(d).getDate()}</b><i className={j ? 'on' : ''} /></button> })}<button className="icon flip" aria-label="Later days" disabled={t >= today} onClick={() => { haptic(); setT(Math.min(today, addDays(t, 7))) }}><Back /></button></div>
     <h3 className="cap">How did you feel?</h3>
     <div className="feel" role="radiogroup" aria-label="How did you feel?">{FEEL.map((l, i) => <button key={l} role="radio" aria-checked={e.feel === i + 1} onClick={() => save({ ...e, feel: e.feel === i + 1 ? null : i + 1 })}><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" /><circle className="arc" cx="20" cy="20" r="16" pathLength={100} strokeDasharray={`${(i + 1) * 20} 100`} transform="rotate(-90 20 20)" /></svg><span>{l}</span></button>)}</div>

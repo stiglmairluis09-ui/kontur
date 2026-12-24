@@ -192,6 +192,8 @@ export async function facts(): Promise<DayFacts[]> {
   for (let t = first.dayStart; t <= now; t = addDays(t, 1)) out.push(by.get(t) ?? summarizeDay(emptyDay(t), { rhr: null, hrv: null, maxHr: MAX_HR }, now))
   return out
 }
+/** Readings stay in Apple Health. Asking for them takes a moment, so the first screen does without. */
+export const stored = async (_: string): Promise<DayRecords | null> => null
 export async function records(date: string): Promise<DayRecords> {
   const [y, m, d] = date.split('-').map(Number), a = new Date(y, m - 1, d).getTime(), b = addDays(a, 1), on = new Set(identifiers(await asked()))
   return on.size ? assembleAppleDay(a, b, date, await read(on, a - 16 * HOUR, b), await wristYear(on)) : emptyDay(a)

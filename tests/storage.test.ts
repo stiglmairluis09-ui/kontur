@@ -35,7 +35,7 @@ describe('journal on the phone', () => {
 })
 describe('map tiles on the phone', () => {
   it('looks up the address once, loads four at a time and keeps what it has', async () => {
-    const { tiles } = await fresh(), all = await Promise.all(Array.from({ length: 12 }, (_, i) => tiles.tile(14, 8000 + i, 5000))); expect(all.every(t => t === 'AQID')).toBe(true); expect(x.most).toBe(4); expect(x.net.filter(u => u.endsWith('/planet')).length).toBe(1); expect(x.net).toContain('https://tiles.openfreemap.org/planet/20261201_pt/14/8003/5000.pbf'); expect(new Set(x.agent)).toEqual(new Set(['Kontur/0.2 (app.kontur.health)']))
+    const { tiles } = await fresh(), all = await Promise.all(Array.from({ length: 12 }, (_, i) => tiles.tile(14, 8000 + i, 5000))); expect(all.every(t => t === 'AQID')).toBe(true); expect(x.most).toBe(4); expect(x.net.filter(u => u.endsWith('/planet')).length).toBe(1); expect(x.net).toContain('https://tiles.openfreemap.org/planet/20261201_pt/14/8003/5000.pbf'); expect(new Set(x.agent)).toEqual(new Set(['Kontur/0.3 (app.kontur.health)']))
     const n = x.net.length; expect(await tiles.tile(14, 8003, 5000)).toBe('AQID'); expect(x.net.length).toBe(n); tiles.wipe(); expect(x.files.size).toBe(0)
   })
   it('returns nothing for empty places and refuses impossible ones', async () => { const { tiles } = await fresh(); x.status = 404; expect(await tiles.tile(14, 1, 1)).toBeNull(); x.net = []; for (const [z, a, b] of [[15, 1, 1], [3, 8, 0], [14, -1, 0], [14, 1.5, 0]]) expect(await tiles.tile(z, a, b)).toBeNull(); expect(x.net).toEqual([]) })
@@ -44,8 +44,8 @@ describe('map tiles on the phone', () => {
 describe('messages between the page and the app', () => {
   it('carry every field of a request and match answers by number', async () => {
     const { NativeSource } = await import('../core/bridge'), sent: any[] = [], h = globalThis as any; h.ReactNativeWebView = { postMessage: (s: string) => sent.push(JSON.parse(s)) }; h.KonturHost = { platform: 'ios' }
-    const s = new NativeSource(), ready = s.init(); await vi.waitFor(() => expect(sent.length).toBe(1)); h.KonturReceive({ id: sent[0].id, ok: true, data: { kind: 'apple-health' } }); await vi.waitFor(() => expect(sent.length).toBe(2)); h.KonturReceive({ id: sent[1].id, ok: true, data: [] }); await ready; expect(s.kind).toBe('apple-health')
-    const a = s.track('2026-12-22', 'ABC', true), b = s.journal(); expect(sent[2]).toEqual({ type: 'track', date: '2026-12-22', session: 'ABC', ask: true, id: sent[2].id }); h.KonturReceive({ id: sent[3].id, ok: true, data: [1] }); h.KonturReceive({ id: sent[2].id, ok: false, error: 'no' }); expect(await b).toEqual([1]); await expect(a).rejects.toThrow('no')
+    const s = new NativeSource(), ready = s.init(); await vi.waitFor(() => expect(sent.length).toBe(1)); expect(sent[0].type).toBe('boot'); h.KonturReceive({ id: sent[0].id, ok: true, data: { status: { kind: 'apple-health' }, facts: [], journal: [], prefs: null, last: null } }); await ready; expect(s.kind).toBe('apple-health')
+    const a = s.track('2026-12-22', 'ABC', true), b = s.records('2026-12-21'); expect(sent[1]).toEqual({ type: 'track', date: '2026-12-22', session: 'ABC', ask: true, id: sent[1].id }); h.KonturReceive({ id: sent[2].id, ok: true, data: [1] }); h.KonturReceive({ id: sent[1].id, ok: false, error: 'no' }); expect(await b).toEqual([1]); await expect(a).rejects.toThrow('no')
     delete h.ReactNativeWebView; delete h.KonturHost
   })
 })

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
-import type { Envelope, Event, Reply } from '@core'
+import { latestIndex, type Boot, type Envelope, type Event, type Reply } from '@core'
 import ui from '../assets/app.html'
 import { scheduleBackgroundSync } from './background'
 import type { Backend } from './backend'
@@ -24,6 +24,20 @@ const health: Backend = impl
 
 void SplashScreen.preventAutoHideAsync()
 
+/**
+ * What the first screen needs, read from this phone only. It starts before the interface has loaded, and
+ * the first sync waits for it, so that the days of last time are there the moment the app opens.
+ */
+async function boot(): Promise<Boot> {
+  const [status, facts, notes, prefs] = await Promise.all([health.status(), health.facts(), journal.all().catch(() => []), journal.prefs().catch(() => null)])
+  const day = facts[latestIndex(facts)], last = day ? await health.stored(day.date).catch(() => null) : null
+  return { status, facts, journal: notes, prefs, last }
+}
+let first: Promise<Boot> | null = boot()
+const booted = first.then(() => {}, () => {})
+// Once something newer is stored, the prepared answer is out of date
+health.onChange(w => { if (w === 'changed') first = null })
+
 async function share() {
   const f = new File(Paths.cache, 'kontur-export.json')
   if (f.exists) f.delete()
@@ -32,7 +46,8 @@ async function share() {
 }
 async function answer(m: Envelope, route: (r: string) => void): Promise<unknown> {
   switch (m.type) {
-    case 'hello': return health.status()
+    case 'boot': { const b = first ?? boot(); first = null; return b }
+    case 'ready': return void SplashScreen.hideAsync()
     case 'facts': return health.facts()
     case 'records': return health.records(m.date)
     case 'sync': await health.resume(); return void (await health.sync())
@@ -44,8 +59,8 @@ async function answer(m: Envelope, route: (r: string) => void): Promise<unknown>
     case 'export': return share()
     case 'wipe': await journal.wipe(); tiles.wipe(); return health.wipe()
     case 'track': return health.track(m.date, m.session, m.ask)
-    case 'journal': return journal.all()
     case 'saveJournal': return journal.save(m.day)
+    case 'savePrefs': return journal.savePrefs(m.prefs)
     case 'tile': return tiles.tile(m.z, m.x, m.y)
     case 'route': return route(m.route)
     case 'haptic': return void (m.style === 'success' ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success) : m.style === 'soft' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync())
@@ -59,10 +74,12 @@ function Shell() {
   useEffect(() => { Asset.fromModule(ui).downloadAsync().then(a => setUri(a.localUri), e => setError(String(e?.message ?? e))) }, [])
   useEffect(() => health.onChange(async w => { try { send({ event: w, data: await health.status() }) } catch { /* the next event carries the state */ } }), [send])
   useEffect(() => {
-    void health.sync(); void scheduleBackgroundSync().catch(() => {})
+    // The page says when it is painted. If it never does, the splash screen must not stay forever.
+    const late = setTimeout(() => void SplashScreen.hideAsync(), 6000)
+    void booted.then(() => { void health.sync(); void scheduleBackgroundSync().catch(() => {}) })
     const s = AppState.addEventListener('change', v => { if (v === 'active') void health.sync() }), t = setInterval(() => { if (AppState.currentState === 'active') void health.sync() }, 5 * 60_000)
     const b = BackHandler.addEventListener('hardwareBackPress', () => { if (route.current === 'home') return false; web.current?.injectJavaScript('history.back();true;'); return true })
-    return () => { s.remove(); b.remove(); clearInterval(t) }
+    return () => { s.remove(); b.remove(); clearInterval(t); clearTimeout(late) }
   }, [])
 
   const onMessage = async (e: WebViewMessageEvent) => {
@@ -74,7 +91,7 @@ function Shell() {
   if (!uri) return <View style={s.fill} />
   return <WebView<object> ref={web} source={{ uri }} style={s.fill} containerStyle={s.fill} originWhitelist={['file://*']} allowFileAccess domStorageEnabled javaScriptEnabled
     injectedJavaScriptBeforeContentLoaded={`window.KonturHost={platform:'${Platform.OS}'};document.documentElement.style.setProperty('--sat','${inset.top}px');document.documentElement.style.setProperty('--sab','${inset.bottom}px');true;`}
-    onMessage={onMessage} onLoadEnd={() => void SplashScreen.hideAsync()} overScrollMode="never" setBuiltInZoomControls={false} textZoom={100}
+    onMessage={onMessage} overScrollMode="never" setBuiltInZoomControls={false} textZoom={100}
     allowsBackForwardNavigationGestures contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false} allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf('/') + 1)} allowsLinkPreview={false} dataDetectorTypes="none" decelerationRate="normal" webviewDebuggingEnabled={__DEV__}
     onShouldStartLoadWithRequest={r => { if (r.url.startsWith('file:') && r.url.split('#')[0].endsWith(uri.slice(uri.lastIndexOf('/')))) return true; if (/^https:/.test(r.url)) void Linking.openURL(r.url); return false }}
     onRenderProcessGone={() => web.current?.reload()} onContentProcessDidTerminate={() => web.current?.reload()} />

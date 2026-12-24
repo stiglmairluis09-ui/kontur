@@ -11,7 +11,7 @@ const field: Record<RecordType, (typeof lists)[number]> = { SleepSession: 'sleep
 export function parseExport(text: string): ExportFile {
   let j: any
   try { j = JSON.parse(text) } catch { throw new Error('This file is not valid JSON.') }
-  if (j?.format !== 'kontur-export' || !Array.isArray(j.days)) throw new Error('This is not a Kontur export. Create one in the Kontur app on your phone, under Profile.')
+  if (j?.format !== 'kontur-export' || !Array.isArray(j.days)) throw new Error('This is not a Kontur export. Create one in the Kontur app on your phone, under More, Your data.')
   const days: DayRecords[] = []
   for (const d of j.days) {
     if (typeof d?.date !== 'string' || !Number.isFinite(d.dayStart)) throw new Error('A day in this file has no date.')

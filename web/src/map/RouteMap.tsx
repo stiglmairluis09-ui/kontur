@@ -19,14 +19,14 @@ async function bytes(b64: string) {
   return b[0] === 0x1f && b[1] === 0x8b ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : b
 }
 /** Sample data brings its own map. On the phone the shell fetches tiles, because this page has no network access. */
-export function useStreets() { const { status, settings } = useStore(), demo = status?.kind === 'demo'; return { can: demo || !!store.native(), on: demo || settings.streets } }
+export function useStreets() { const { status, settings } = useStore(), demo = status?.kind === 'demo'; return { can: demo || !!store.phone, on: demo || settings.streets } }
 function useGround(b: Bounds | null, attempt: number) {
   const kind = useStore().status?.kind, { on } = useStreets(), key = b?.map(Math.round).join()
   const [g, set] = useState<Ground[]>([]), [failed, setFailed] = useState(false)
   useEffect(() => {
     set([]); setFailed(false); if (!b || !on) return
     if (kind === 'demo') { set([sampleGround()]); return }
-    const n = store.native(); if (!n) return
+    const n = store.phone; if (!n) return
     let live = true; const got: Ground[] = []
     const all = tilesFor(b).map(async t => {
       const id = `${t.z}/${t.x}/${t.y}`; let p = tiles.get(id)
