@@ -1,7 +1,7 @@
 {
   "name": "kontur-mobile",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "main": "index.ts",
   "scripts": {
     "ui": "npm --prefix .. run build && node -e \"require('fs').copyFileSync('../dist/index.html','assets/app.html')\"",

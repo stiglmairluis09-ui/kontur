@@ -65,13 +65,13 @@ export function Breathe() {
     raf = requestAnimationFrame(f); return () => cancelAnimationFrame(raf)
   }, [run])
   let q = t % len, i = 0; while (q >= p.steps[i][1]) { q -= p.steps[i][1]; i++ }
-  const [name, secs] = p.steps[i], x = q / secs, e = 0.5 - Math.cos(Math.PI * x) / 2, full = name === 'Breathe in' ? e : name === 'Breathe out' ? 1 - e : p.steps[i - 1]?.[0] === 'Breathe in' ? 1 : 0, gap = reduced() ? 4 : run ? 1.9 + 5 * full : 3.4
+  const [name, secs] = p.steps[i], x = q / secs, e = 0.5 - Math.cos(Math.PI * x) / 2, full = name === 'Breathe in' ? e : name === 'Breathe out' ? 1 - e : p.steps[i - 1]?.[0] === 'Breathe in' ? 1 : 0, gap = reduced() ? 4 : run ? 1.7 + 4 * full : 3
   const phase = Math.floor(t / len) * 10 + i; useEffect(() => { if (run && seen.current !== phase) { seen.current = phase; haptic('soft') } }, [phase, run])
   const rings = useMemo(() => Array.from({ length: 16 }, (_, j) => j), [])
   return <><Bar title="Slow breathing" parent="health" />
     <Seg label="Rhythm" items={PATTERNS.map(q => [q.id, q.name])} value={id} on={v => { setId(v); setT(0); setRun(false) }} />
     <button className="breathe" onClick={() => { haptic('soft'); if (done) setT(0); setRun(!run) }} aria-label={run ? 'Pause' : 'Start'}>
-      <svg viewBox="-170 -170 340 340" aria-hidden="true">{rings.map(j => <circle key={j} r={58 + j * gap} style={{ opacity: 0.95 - j * 0.052 }} />)}{t > 0 && <circle className="prog" r="166" pathLength={100} strokeDasharray={`${Math.min(100, (t / TOTAL) * 100)} 100`} transform="rotate(-90)" />}</svg>
+      <svg viewBox="-170 -170 340 340" aria-hidden="true">{rings.map(j => <circle key={j} r={76 + j * gap} style={{ opacity: 0.95 - j * 0.052 }} />)}{t > 0 && <circle className="prog" r="166" pathLength={100} strokeDasharray={`${Math.min(100, (t / TOTAL) * 100)} 100`} transform="rotate(-90)" />}</svg>
       <span><b>{done && !run ? 'Done' : run ? name : t > 0 ? 'Paused' : 'Start'}</b><small>{done && !run ? 'Two minutes' : run ? Math.ceil(secs - q) : `${Math.ceil((TOTAL - t) / 60)} min`}</small></span></button>
     <p className="quiet">Breathe through your nose and let the ring set the pace. If it feels uncomfortable, stop and breathe normally.</p>
     {done && !run && <div className="row"><button className="btn main" onClick={() => back('health')}>Done</button></div>}</>

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kontur",
     "slug": "kontur",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#000000",
@@ -13,7 +13,7 @@
     ],
     "android": {
       "package": "app.kontur.health",
-      "versionCode": 4,
+      "versionCode": 5,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive.png",
@@ -87,7 +87,7 @@
     ],
     "ios": {
       "bundleIdentifier": "app.kontur.health",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "supportsTablet": true
     }
   }

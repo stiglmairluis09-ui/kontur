@@ -100,6 +100,6 @@ export function StressRiver({ bins, r, d }: { bins: StressBin[]; r: DayRecords; 
     {r.workouts.map(q => <text key={q.id} className="lanel hi halo" x={Math.min(W - 60, (x(q.start) + x(q.end)) / 2)} y="14" textAnchor="middle">{q.type}</text>)}
     {g.map((q, i) => { const p = q.map(b => [x(b.t + 2.5 * MIN), y(b.v)] as P); return <g key={i} className="wash">{echoes(p, y(0), 11).map((e, j) => <path key={j} d={e} fill="none" stroke={`url(#${id})`} strokeWidth=".9" opacity={0.55 - j * 0.042} />)}<path d={path(p)} fill="none" stroke={`url(#${id})`} strokeWidth="2.800" strokeLinecap="round" strokeLinejoin="round" /></g> })}
     {last && <g transform={`translate(${x(last.t + 2.5 * MIN)} ${y(last.v)})`}><circle className="ping" r="7" /><circle r="5.500" fill={STRESS[last.kind]} stroke="#000" strokeWidth="2" /></g>}
-    {timeTicks(x.domain()[0], last0 - 1, W).filter(q => x(q.t) > 8 && x(q.t) < W - 8).map(q => <text key={q.t} className="tick" x={Math.max(18, Math.min(W - 20, x(q.t)))} y={H - 8} textAnchor="middle">{q.l}</text>)}
+    {timeTicks(x.domain()[0], last0 - 1, W).filter(q => x(q.t) > 8 && x(q.t) < W - 8).map(q => <text key={q.t} className="tick" x={Math.max(31, Math.min(W - 31, x(q.t)))} y={H - 8} textAnchor="middle">{q.l}</text>)}
   </svg>}</div>
 }

@@ -57,7 +57,7 @@ npm test
 
 ## State
 
-Version 0.3.1. The sync was tested against simulated services, not systematically with real accounts and devices, so expect rough edges.
+Version 0.3.2. The sync was tested against simulated services, not systematically with real accounts and devices, so expect rough edges.
 
 ## Third parties
 
