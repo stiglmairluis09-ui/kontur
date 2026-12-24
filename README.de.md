@@ -31,7 +31,7 @@ core/     Datenmodell, Scores, Strecken, Tagesplan, Tagebuch-Statistik, Bridge-P
 web/      Oberfläche: React, eigene Charts auf d3-Basis, Ringe in WebGL, eigene Karte. Baut zu einer einzigen HTML-Datei
 mobile/   iPhone- und Android-App: React Native (Expo), Apple Health, Google Health, Health Connect, verschlüsselte Datenbank, Hintergrund-Sync
 tests/    184 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Datenübernahme, Google-Anmeldung und Sync-Ablauf
-.github/  Baut die iPhone-App auf GitHubs Macs, ohne eigenen Mac
+.github/  Tests und Bau der iPhone-App auf GitHub, ohne eigenen Mac
 ```
 
 | Bereich | Was er zeigt |

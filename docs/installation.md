@@ -26,7 +26,7 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, danach baust du sie n
 **Ohne Mac, kostenlos, zum Sideloaden:** GitHub baut eine unsignierte `Kontur.ipa`, ein Sideload-Programm signiert sie mit deiner Apple-ID.
 
 1. Auf github.com ein neues Repository anlegen und den Inhalt des Ordners `kontur` hochladen, am einfachsten mit GitHub Desktop. Der Ordner `.github` muss dabei sein. In öffentlichen Repositorys sind die Mac-Rechner kostenlos, in privaten zählt der Bau gegen das monatliche Freikontingent. Im Code stehen keine Gesundheitsdaten und keine Schlüssel.
-2. Der Bau startet nach dem Hochladen von selbst. Unter „Actions" siehst du den Stand, dort lässt er sich mit „Run workflow" auch von Hand starten.
+2. Der Bau startet nach dem Hochladen von selbst. Unter „Actions" siehst du den Stand, dort lässt er sich mit „Run workflow" auch von Hand starten. Beim ersten Mal übersetzt ein Mac die App. Das dauert etwa eine halbe Stunde, und manchmal ist erst nach Stunden ein Mac frei. Danach kommen Änderungen an Oberfläche und App-Code in wenigen Minuten ohne Mac in die fertige App. Neu übersetzt wird nur, wenn sich Pakete, App-Einstellungen, Plugins oder Symbole ändern.
 3. Danach liegt `Kontur.ipa` im Repository unter „Releases". Herunterladen und mit Sideloadly, AltStore oder SideStore installieren.
 
 Mit einer kostenlosen Apple-ID muss die App alle sieben Tage neu signiert werden. **Apple Health funktioniert in einer so installierten App meist nicht**, weil die Berechtigung dafür beim Signieren verloren geht. Google Health funktioniert.

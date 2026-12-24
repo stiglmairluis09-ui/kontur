@@ -1,6 +1,9 @@
-# Builds an unsigned Kontur.ipa on GitHub's Macs. A sideloading tool signs it with your own Apple ID.
+# Builds an unsigned Kontur.ipa. A sideloading tool signs it with your own Apple ID.
 # Runs after every upload to the main branch, or by hand in the Actions tab.
 # The file is then under Releases: https://github.com/<you>/<repository>/releases/download/ipa/Kontur.ipa
+#
+# Most changes only touch the interface and the app code. They go into the app that a Mac compiled before, which takes
+# two minutes on Linux. Only new packages, app settings, plugins or icons need a Mac again.
 name: iOS app for sideloading
 on:
   workflow_dispatch:
@@ -14,7 +17,59 @@ concurrency:
   group: ipa
   cancel-in-progress: true
 jobs:
+  swap:
+    name: New code for the compiled app
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs: { done: '${{ steps.offer.outputs.done }}' }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # The commit of the last compiled app, as long as the release does not say so itself in native.txt
+      COMPILED_FROM: fe6444e
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Look for a compiled app that still fits
+        id: base
+        run: |
+          mkdir "$RUNNER_TEMP/base" "$RUNNER_TEMP/new"
+          gh release download ipa --repo "$GITHUB_REPOSITORY" --pattern Kontur.ipa --pattern native.txt --dir "$RUNNER_TEMP/base" || true
+          python3 mobile/tools/ipa.py native > "$RUNNER_TEMP/new/native.txt"
+          test -f "$RUNNER_TEMP/base/native.txt" || python3 mobile/tools/ipa.py native "$COMPILED_FROM" > "$RUNNER_TEMP/base/native.txt" || true
+          if test -f "$RUNNER_TEMP/base/Kontur.ipa" && cmp "$RUNNER_TEMP/base/native.txt" "$RUNNER_TEMP/new/native.txt"; then echo "fits=true" >> "$GITHUB_OUTPUT"; else echo "::notice::The compiled part has changed or there is none yet, so a Mac builds the app."; fi
+      - uses: actions/setup-node@v7
+        if: steps.base.outputs.fits == 'true'
+        with: { node-version: 24, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      - name: Install packages
+        if: steps.base.outputs.fits == 'true'
+        run: npm ci && npm ci --prefix mobile
+      - name: Build in the Google sign-in
+        if: steps.base.outputs.fits == 'true' && vars.GOOGLE_CLIENT_ID != ''
+        env: { ID: '${{ vars.GOOGLE_CLIENT_ID }}' }
+        run: |
+          node -e "const f='mobile/src/config.ts',id=process.env.ID.trim(),s=require('fs').readFileSync(f,'utf8');if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id))throw new Error('GOOGLE_CLIENT_ID must end with .apps.googleusercontent.com');require('fs').writeFileSync(f,s.replace(/GOOGLE_CLIENT_ID = '.*'/,\"GOOGLE_CLIENT_ID = '\"+id+\"'\"))"
+          grep "GOOGLE_CLIENT_ID = '" mobile/src/config.ts
+      - name: Build the interface and the app code
+        if: steps.base.outputs.fits == 'true'
+        env: { CI: '1', NODE_ENV: production, EXPO_NO_TELEMETRY: '1' }
+        run: |
+          npm run ui --prefix mobile
+          cd mobile && npx expo export:embed --platform ios --dev false --minify false --reset-cache --entry-file index.ts --bundle-output "$RUNNER_TEMP/new/bundle.js" --assets-dest "$RUNNER_TEMP/new"
+          node_modules/hermes-compiler/hermesc/linux64-bin/hermesc -emit-binary -max-diagnostic-width=80 -O -w -out "$RUNNER_TEMP/new/main.jsbundle" "$RUNNER_TEMP/new/bundle.js"
+      - name: Put both into the compiled app
+        if: steps.base.outputs.fits == 'true'
+        run: python3 mobile/tools/ipa.py swap "$RUNNER_TEMP/base/Kontur.ipa" "$RUNNER_TEMP/new" "$RUNNER_TEMP/new/Kontur.ipa"
+      - name: Offer as download
+        id: offer
+        if: steps.base.outputs.fits == 'true'
+        run: |
+          gh release upload ipa "$RUNNER_TEMP/new/Kontur.ipa" "$RUNNER_TEMP/new/native.txt" --clobber --repo "$GITHUB_REPOSITORY"
+          echo "done=true" >> "$GITHUB_OUTPUT"
+          echo "[Download Kontur.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/ipa/Kontur.ipa)" >> "$GITHUB_STEP_SUMMARY"
   ipa:
+    name: Compile on ${{ matrix.os }}
+    needs: swap
+    if: ${{ !cancelled() && needs.swap.outputs.done != 'true' }}
     # Expo SDK 58 needs Xcode 26.4 or newer. GitHub's free Macs are often fully booked, so both kinds are
     # asked. Whichever is free first delivers the file, the other one only replaces it with the same.
     strategy:
@@ -58,14 +113,15 @@ jobs:
       - name: Offer as download
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release upload ipa "$RUNNER_TEMP/Kontur.ipa" --clobber --repo "$GITHUB_REPOSITORY" || gh release create ipa "$RUNNER_TEMP/Kontur.ipa" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kontur for iPhone" --notes "Unsigned app for Sideloadly, AltStore or SideStore. Apple Health needs an install through Xcode, Google Health works."
+          python3 mobile/tools/ipa.py native HEAD > "$RUNNER_TEMP/native.txt"
+          gh release upload ipa "$RUNNER_TEMP/Kontur.ipa" "$RUNNER_TEMP/native.txt" --clobber --repo "$GITHUB_REPOSITORY" || gh release create ipa "$RUNNER_TEMP/Kontur.ipa" "$RUNNER_TEMP/native.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kontur for iPhone" --notes "Unsigned app for Sideloadly, AltStore or SideStore. Apple Health needs an install through Xcode, Google Health works."
           echo "[Download Kontur.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/ipa/Kontur.ipa)" >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@v7
         with: { name: 'build-log-${{ matrix.os }}', path: '${{ runner.temp }}/build.log', if-no-files-found: ignore }
   result:
-    needs: ipa
-    if: ${{ !cancelled() }}
+    needs: [swap, ipa]
+    if: ${{ !cancelled() && needs.swap.outputs.done != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: At least one Mac has built the app
