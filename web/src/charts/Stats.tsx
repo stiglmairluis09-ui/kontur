@@ -180,6 +180,7 @@ export function ZoneMinutes({ p }: { p: Period }) {
     <Plot p={p} pick={pick} H={H} name="Minutes in heart-rate zones" ticks={y.ticks(3).filter(t => t > 0).map(t => [y(t), `${t} min`])} say={s => ZONE_NAME.map((n, j) => `${n} ${Math.round(averageOf(s.days, d => d.zones?.[j]) ?? 0)} min`).join(', ')}>{g => <><line className="ground" x1="0" x2={g.W} y1={y(0)} y2={y(0)} />{L.map((q, i) => { let b = 0; return <g key={i} opacity={g.op(i)}>{q.v.map((w, j) => { if (w < 0.5) return null; const y1 = y(b), y2 = y(b + w); b += w; return <rect key={j} className="barp" x={g.x(i) - g.bw / 2} width={g.bw} y={y2} height={Math.max(1.5, y1 - y2 - 1.5)} rx={Math.min(3, g.bw / 3)} fill={ZONE[j]} /> })}{g.cw > 26 && sums[i] > 0 && <text className="vtag" x={g.x(i)} y={y(sums[i]) - 7} textAnchor="middle">{Math.round(sums[i])}</text>}</g> })}</>}</Plot>
     <Legend items={ZONE.map((z, j) => [z, ZONE_NAME[j], `${Math.round(avg[j])} min`])} /></div>
 }
+const LEVELS = `linear-gradient(90deg,${LEVEL.good} 0 34%,${LEVEL.fair} 34% 67%,${LEVEL.low} 67%)`
 /** What you asked of your body next to what it had to give. Both run from 0 to 100. */
 export function Pair({ p, title = 'Strain and recovery', plain = false }: { p: Period; title?: string; plain?: boolean }) {
   const pick = usePick(p), H = 184, y = scaleLinear([0, 100], [H - FOOT, roof(p)]), L = p.slots.map(s => ({ s, r: averageOf(s.days, d => d.recovery), v: averageOf(s.days, d => d.strain) })), all = p.slots.flatMap(s => s.days); if (!L.some(q => q.r !== null || q.v !== null)) return null
@@ -188,7 +189,7 @@ export function Pair({ p, title = 'Strain and recovery', plain = false }: { p: P
     <Plot p={p} pick={pick} H={H} name={title} direct={p.span === 'week'} ticks={[50, 100].map(t => [y(t), String(t)])} say={s => `recovery ${f(averageOf(s.days, d => d.recovery))}, strain ${f(averageOf(s.days, d => d.strain))}`}>{g => { const w = Math.min(16, Math.max(2.5, g.cw * 0.34)), o = w / 2 + 1; return <><line className="ground" x1="0" x2={g.W} y1={y(0)} y2={y(0)} />{L.map((q, i) => <g key={i} opacity={g.op(i)}>
       {q.r !== null && <Bar x={g.x(i) - o} w={w} y={y(q.r)} y0={y(0)} fill={recColor(q.r)} />}{q.v !== null && <Bar x={g.x(i) + o} w={w} y={y(q.v)} y0={y(0)} fill={C.strain} />}
       {p.span === 'week' && <>{q.r !== null && <text className="vtag sm" x={g.x(i) - o} y={y(q.r) - 6} textAnchor="middle">{f(q.r)}</text>}{q.v !== null && <text className="vtag sm" x={g.x(i) + o} y={y(q.v) - 6} textAnchor="middle">{f(q.v)}</text>}</>}</g>)}</> }}</Plot>
-    <Legend items={[[recColor(r), sel ? 'Recovery' : 'Recovery, average', f(r)], [C.strain, sel ? 'Strain' : 'Strain, average', f(v)]]} /></div>
+    <Legend items={[[sel ? recColor(r) : LEVELS, sel ? 'Recovery' : 'Recovery, average', f(r)], [C.strain, sel ? 'Strain' : 'Strain, average', f(v)]]} /></div>
 }
 
 /* ---------- Seven days without an axis, for lists ---------- */
