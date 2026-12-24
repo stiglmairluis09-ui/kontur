@@ -5,7 +5,7 @@
  * Every visible property is driven by data:
  *   sleep ring     veil whose width follows last night's sleep stages
  *   recovery ring  braid whose spread follows HRV, pulsing at resting heart rate
- *   strain ring    one ray per few minutes of the day, length = heart-rate reserve used; the lime bracket is the range that fits today
+ *   strain ring    one ray per few minutes of the day, length = heart-rate reserve used; past 100% it runs on over its own beginning; the lime bracket is the target
  *   field          your body right now: a wave with every heartbeat, wide and even at rest, tight and uneven under stress, dim after a poor night
  */
 export type RingKey = 'sleep' | 'recovery' | 'strain'
@@ -15,7 +15,7 @@ export interface Vitals {
   scores: (number | null)[]
   level: 'good' | 'fair' | 'low'
   stress: number | null; hr: number | null; rhr: number | null; rr: number | null; hrvLevel: number
-  /** Strain range that fits today, 0–1 */
+  /** Target strain, 1 is a full ring */
   fit: [number, number] | null
   /** Sleep depth over the night and effort over the day, 0–1, resampled to 256 */
   night: Float32Array; day: Float32Array
@@ -46,7 +46,7 @@ void main(){
   if(k<${SEG}){ // the part that is still open
     float t0=float(k)/${SEG}.,t1=float(k+1)/${SEG}.; P=on(r,t0,0.); Q=on(r,t1,0.);
     al=t0<S-.004?0.:.42; col=mix(col,vec3(.6,.65,.85),.45);
-    if(r==2&&uFit.y>0.&&t0>=uFit.x&&t0<uFit.y){P=on(r,t0,-.075);Q=on(r,t1,-.075);al=1.;col=vec3(.77,1.,.24);w*=2.1;}
+    if(r==2&&uFit.y>0.&&((t0>=uFit.x&&t0<uFit.y)||t0<uFit.y-1.)){P=on(r,t0,-.075);Q=on(r,t1,-.075);al=1.;col=vec3(.77,1.,.24);w*=2.1;}
     if(uGlow>.5) al=0.;
   } else if(k<${SEG * (FIL + 1)}){
     int f=(k-${SEG})/${SEG}, j=(k-${SEG})-f*${SEG}; float ff=float(f)/${FIL - 1}.;

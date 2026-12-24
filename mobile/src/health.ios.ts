@@ -31,6 +31,7 @@ export async function googleSignIn(clientId?: string) {
 }
 export async function googleSignOut() { await client.signOut(); await change('apple'); await apple.resume(); apple.announce() }
 export const openSettings = () => apple.openHealthApp()
+export const prepare = async () => (await now()).prepare()
 export const sync = async () => (await now()).sync()
 export const resume = async () => (await now()).resume()
 export const facts = async () => (await now()).facts()

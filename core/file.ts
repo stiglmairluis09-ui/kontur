@@ -1,6 +1,6 @@
 /** Reads a Kontur export (the same JSON the phone app writes). Validates before use and reports what is wrong. */
-import { summarizeDay } from './analyze'
-import { addDays, dayStartOf, mean, nums } from './stats'
+import { refOf, summarizeDay } from './analyze'
+import { addDays, dayStartOf } from './stats'
 import { RECORD_TYPES, type DayFacts, type DayRecords, type HealthSource, type HrvKind, type JournalDay, type RecordType, type SourceStatus, type Track } from './types'
 
 export interface ExportFile { format: 'kontur-export'; version: 1; createdAt: number; maxHr?: number; hrv?: HrvKind; days: DayRecords[]; tracks?: Record<string, Track>; journal?: JournalDay[] }
@@ -49,7 +49,7 @@ export function fillDays<T extends { dayStart: number }>(days: T[], empty: (star
 
 export function summarizeAll(days: DayRecords[], maxHr: number, now: number, tracks: Record<string, Track> = {}): DayFacts[] {
   const out: DayFacts[] = []
-  for (const d of days) { const last = out.slice(-21); out.push(summarizeDay(d, { rhr: mean(nums(last.map(x => x.rhr))), hrv: mean(nums(last.map(x => x.hrv))), maxHr }, now, tracks)) }
+  for (const d of days) out.push(summarizeDay(d, refOf(out, maxHr), now, tracks))
   return out
 }
 

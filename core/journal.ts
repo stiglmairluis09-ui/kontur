@@ -26,8 +26,8 @@ function automatic(days: Day[]): Factor[] {
   return [
     { id: 'auto:late-bed', name: 'Late to bed', about: 'More than 45 minutes after your usual time', on: days.map((_, i) => { const n = beds[i + 1], u = usual(beds, i + 1); return n == null || !u ? null : n > median(u)! + 45 }) },
     { id: 'auto:late-training', name: 'Training in the evening', about: 'A session that ended less than four hours before you fell asleep', on: days.map((d, i) => { const n = days[i + 1]?.sleep; return n ? d.workouts.some(w => w.end > n.start - 4 * 60 * MIN && w.end - w.start > 15 * MIN) : null }) },
-    { id: 'auto:hard-day', name: 'More strain than fits', about: 'Strain above the range for that day’s recovery', on: days.map(d => (d.strain === null || !d.target ? null : d.strain > d.target[1])) },
-    { id: 'auto:rest-day', name: 'Rest day', about: 'No session and strain under 45', on: days.map(d => (d.strain === null ? null : !d.workouts.length && d.strain < 45)) },
+    { id: 'auto:hard-day', name: 'Above target strain', about: 'More strain than suited that day’s recovery', on: days.map(d => (d.strain === null || !d.target ? null : d.strain > d.target[1])) },
+    { id: 'auto:rest-day', name: 'Rest day', about: 'No session and strain under 40%', on: days.map(d => (d.strain === null ? null : !d.workouts.length && d.strain < 40)) },
     { id: 'auto:stress', name: 'Stressful day', about: 'Among the most stressful quarter of your last six weeks', on: stress.map((s, i) => { const u = usual(stress, i); return s === null || !u ? null : s > [...u].sort((a, b) => a - b)[Math.floor(u.length * 0.75)] }) },
     { id: 'auto:steps', name: 'Over 12,000 steps', about: 'Counted across the whole day', on: days.map(d => (d.steps === null ? null : d.steps > 12_000)) },
   ].map(f => ({ ...f, auto: true }))

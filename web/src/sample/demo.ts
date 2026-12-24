@@ -3,7 +3,7 @@
  * whole pipeline runs for real. The UI marks everything from here as sample data. The routes follow
  * real paths (OpenStreetMap), but nobody ran them.
  */
-import { addDays, clamp, dateKey, dayStartOf, HOUR, lerp, makeTrack, mean, MIN, nums, RECORD_TYPES, summarizeDay, valueAt, type DayFacts, type DayRecords, type HealthSource, type Interval, type JournalDay, type RecordType, type Ref, type Sample, type SourceStatus, type Stage, type StageSpan, type Track, type Workout } from '@core'
+import { addDays, clamp, dateKey, dayStartOf, HOUR, lerp, makeTrack, MIN, RECORD_TYPES, refOf, summarizeDay, valueAt, type DayFacts, type DayRecords, type HealthSource, type Interval, type JournalDay, type RecordType, type Sample, type SourceStatus, type Stage, type StageSpan, type Track, type Workout } from '@core'
 import { WAYS } from './pack'
 
 export type Scenario = 'typical' | 'short-night' | 'stressful' | 'hard-day' | 'rest-day'
@@ -225,12 +225,11 @@ export class DemoSource implements HealthSource {
     const src = (t: RecordType) => (t === 'Weight' || t === 'BloodPressure' ? SCALE : t === 'Steps' || t === 'Distance' ? PHONE : WATCH)
     return { kind: 'demo', available: 'yes', sync: this.state, lastSync: this.lastSync || null, error: null, history: true, background: true, types: RECORD_TYPES.map(type => ({ type, granted: !this.off.has(type), lastAt: this.off.has(type) ? null : this.lastSync, source: this.off.has(type) ? null : src(type) })) }
   }
-  private ref(i: number): Ref { const a = this.plans.slice(Math.max(0, i - 21), i + 1); return { rhr: mean(a.map(p => p.rhr)), hrv: this.off.has('HeartRateVariabilityRmssd') ? null : mean(nums(a.map(p => p.hrv))), maxHr: MAX_HR } }
-  private one(i: number) { const { rec, tracks } = records(this.plans[i], this.at); return summarizeDay(withhold(rec, t => !this.off.has(t)), this.ref(i), this.at, tracks) }
+  private one(i: number, past: DayFacts[]) { const { rec, tracks } = records(this.plans[i], this.at); return summarizeDay(withhold(rec, t => !this.off.has(t)), refOf(past, MAX_HR), this.at, tracks) }
   private async build(onProgress?: (p: number) => void) {
     this.plans = plans(dayStartOf(this.at), this.scenario, (this.at - dayStartOf(this.at)) / HOUR)
     const out: DayFacts[] = []
-    for (let i = 0; i < DAYS; i++) { out.push(this.one(i)); if (i % 24 === 23) { onProgress?.((i + 1) / DAYS); await new Promise(r => setTimeout(r)) } }
+    for (let i = 0; i < DAYS; i++) { out.push(this.one(i, out)); if (i % 24 === 23) { onProgress?.((i + 1) / DAYS); await new Promise(r => setTimeout(r)) } }
     this.data = out
   }
   async init(onProgress?: (p: number) => void) {
@@ -247,12 +246,13 @@ export class DemoSource implements HealthSource {
     this.state = 'syncing'; this.emit()
     await new Promise(r => setTimeout(r, 900))
     const next = demoClock(this.real())
-    if (dayStartOf(next) !== dayStartOf(this.at)) { this.at = next; await this.build() } else { this.at = Math.max(next, this.at); this.data = [...this.data.slice(0, -1), this.one(DAYS - 1)] }
+    if (dayStartOf(next) !== dayStartOf(this.at)) { this.at = next; await this.build() } else { this.at = Math.max(next, this.at); const past = this.data.slice(0, -1); this.data = [...past, this.one(DAYS - 1, past)] }
     this.lastSync = this.at; this.state = 'idle'; this.emit()
   }
   async setScenario(s: Scenario) {
     this.scenario = s; this.plans = plans(dayStartOf(this.at), s, (this.at - dayStartOf(this.at)) / HOUR)
-    this.data = [...this.data.slice(0, -2), this.one(DAYS - 2), this.one(DAYS - 1)]; this.lastSync = this.at; this.emit()
+    for (const i of [DAYS - 2, DAYS - 1]) { const past = this.data.slice(0, i); this.data = [...past, this.one(i, past)] }
+    this.lastSync = this.at; this.emit()
   }
   async setGranted(types: RecordType[], granted: boolean) { for (const t of types) granted ? this.off.delete(t) : this.off.add(t); await this.build(); this.emit() }
   async requestPermissions(types: RecordType[]) { await this.setGranted(types, true) }

@@ -12,7 +12,7 @@ export type Tone = 'good' | 'watch' | 'info'
 export type Area = 'sleep' | 'recovery' | 'strain' | 'stress'
 export interface Insight { id: string; area: Area; tone: Tone; title: string; text: string; metrics: MetricKey[]; weight: number }
 
-const areaOf: Partial<Record<MetricKey, Area>> = { hrv: 'recovery', rhr: 'recovery', recovery: 'recovery', rr: 'recovery', sleepMin: 'sleep', deepMin: 'sleep', remMin: 'sleep', efficiency: 'sleep', sleepScore: 'sleep', stress: 'stress', strain: 'strain', load: 'strain', steps: 'strain' }
+const areaOf: Partial<Record<MetricKey, Area>> = { hrv: 'recovery', rhr: 'recovery', recovery: 'recovery', rr: 'recovery', sleepMin: 'sleep', deepMin: 'sleep', remMin: 'sleep', efficiency: 'sleep', sleepScore: 'sleep', stress: 'stress', nightStress: 'stress', strain: 'strain', load: 'strain', steps: 'strain' }
 const low = (k: MetricKey) => { const n = METRICS[k].name; return n === 'REM sleep' ? n : n[0].toLowerCase() + n.slice(1) }
 const f = (x: number, d = 0) => x.toFixed(d)
 const hm = (min: number) => { const m = Math.round(min); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min` }
@@ -152,7 +152,7 @@ export function insights(days: Day[], fmtHour: (h: number) => string): Insight[]
   const ty = habits(days)
   if (ty.peak !== null && ty.calm !== null && ty.hours[ty.peak]! - ty.hours[ty.calm]! > 14) {
     const part = ty.peak < 12 ? 'morning' : ty.peak < 18 ? 'afternoon' : 'evening'
-    out.push({ id: 'stress-hour', area: 'stress', tone: 'info', title: `Your stress levels tend to peak in the ${part}.`, text: `Around ${fmtHour(ty.peak)} the estimate averages ${f(ty.hours[ty.peak]!)}. You are calmest around ${fmtHour(ty.calm)}, with ${f(ty.hours[ty.calm]!)}.`, metrics: ['stress'], weight: 0.6 })
+    out.push({ id: 'stress-hour', area: 'stress', tone: 'info', title: `Your stress levels tend to peak in the ${part}.`, text: `Around ${fmtHour(ty.peak)} it averages ${f(ty.hours[ty.peak]!)}. You are calmest around ${fmtHour(ty.calm)}, with ${f(ty.hours[ty.calm]!)}.`, metrics: ['stress'], weight: 0.6 })
   }
   if (ty.bedSpread !== null && ty.bedSpread > 38) out.push({ id: 'bed-spread', area: 'sleep', tone: 'info', title: `Your bedtime varies by about ${hm(ty.bedSpread)}.`, text: 'A steadier bedtime is one of the few sleep habits you can change directly.', metrics: ['sleepMin'], weight: 0.42 })
 

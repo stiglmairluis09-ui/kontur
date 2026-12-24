@@ -5,16 +5,16 @@ import { back, full, grp, haptic, reduced } from './store'
 export const C = { sleep: '#A084FF', recovery: '#C4FF3D', strain: '#3D8BFF', calm: '#2FE6D2', alert: '#FF7A4D', ink: '#EFF1FA', ink2: '#A9AFC6', ink3: '#7F86A0' }
 export const STAGE = { awake: '#FF9466', rem: '#2FDCC8', light: '#5B9BFF', deep: '#7A4BF0', asleep: '#5B9BFF' } as const
 export const STAGE_NAME = { awake: 'Awake', rem: 'REM sleep', light: 'Light sleep', deep: 'Deep sleep', asleep: 'Asleep' } as const
-export const STRESS = { rest: C.calm, low: '#4FA6FF', moderate: '#A084FF', high: C.alert, active: '#3D8BFF', none: '#555C75' } as const
+export const STRESS = { low: C.calm, medium: '#FFC247', high: C.alert, active: '#3D8BFF', none: '#555C75' } as const
 /** Heart-rate zones from cool to hot. The first is grey: it is hardly training. */
 export const ZONE = ['#66708F', '#3D8BFF', '#2FE6D2', '#FFC247', '#FF5A3C']
-export const ZONE_NAME = ['Very light', 'Light', 'Moderate', 'Hard', 'Maximum']
+export const ZONE_NAME = ['Zone 1', 'Zone 2', 'Zone 3', 'Zone 4', 'Zone 5'], ZONE_FEEL = ['Very light', 'Light', 'Moderate', 'Hard', 'Maximum']
 /** Recovery wears the colour of its level, everywhere */
 export const LEVEL = { good: '#C4FF3D', fair: '#FFC247', low: '#FF7A4D' } as const
 export const levelOf = (r: number | null) => (r === null || r >= 70 ? 'good' : r >= 45 ? 'fair' : 'low')
 export const recColor = (r: number | null) => LEVEL[levelOf(r)]
 export const TONE = { good: C.recovery, watch: C.alert, info: C.calm } as const
-export const colorOf = (k: MetricKey) => ({ sleepScore: C.sleep, sleepMin: C.sleep, deepMin: C.sleep, remMin: C.sleep, efficiency: C.sleep, recovery: C.recovery, hrv: C.recovery, rhr: C.recovery, rr: C.calm, spo2: C.calm, temp: C.calm, strain: C.strain, load: C.strain, steps: C.strain, activeKcal: C.strain, totalKcal: C.strain, activeMin: C.strain, stress: C.calm, hr: C.alert, weight: C.calm })[k]
+export const colorOf = (k: MetricKey) => ({ sleepScore: C.sleep, sleepMin: C.sleep, deepMin: C.sleep, remMin: C.sleep, efficiency: C.sleep, recovery: C.recovery, hrv: C.recovery, rhr: C.recovery, rr: C.calm, spo2: C.calm, temp: C.calm, strain: C.strain, load: C.strain, steps: C.strain, activeKcal: C.strain, totalKcal: C.strain, activeMin: C.strain, stress: C.calm, nightStress: C.calm, hr: C.alert, weight: C.calm })[k]
 
 export function useSize<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T>(null), [w, set] = useState(0)
@@ -34,7 +34,7 @@ export function useTween(to: number, ms = 900) {
 }
 export function Count({ value }: { value: number | null }) { const v = useTween(value ?? 0, 1100); return <>{value === null ? '–' : Math.round(v)}</> }
 
-const POINTS: MetricKey[] = ['sleepScore', 'recovery', 'strain', 'stress', 'hrv', 'rhr', 'rr', 'spo2', 'temp', 'efficiency', 'weight', 'hr']
+const POINTS: MetricKey[] = ['sleepScore', 'recovery', 'strain', 'stress', 'nightStress', 'hrv', 'rhr', 'rr', 'spo2', 'temp', 'efficiency', 'weight', 'hr']
 /** A difference in the unit that reads best: points and beats as they are, large counts in per cent */
 export function gap(k: MetricKey, now: number, ref: number): { text: string; dir: -1 | 0 | 1 } {
   const d = now - ref, m = METRICS[k], own = POINTS.includes(k) || m.unit === 'min', v = own ? Math.abs(d) : Math.abs(pct(now, ref)), dig = own ? m.digits : 0

@@ -26,12 +26,12 @@ const Mark = ({ d, label }: { d: Day; label: string }) => <li><button onClick={(
 
 /** Three averages with their change */
 function Averages({ r }: { r: Report }) {
-  return <div className="avg3 card">{(['sleepScore', 'recovery', 'strain'] as const).map(k => { const { now, before } = r.avg[k], g = now !== null && before !== null ? gap(k, now, before) : null; return <a key={k} href={`#${k === 'sleepScore' ? 'sleep' : k}`} style={{ '--c': k === 'recovery' ? recColor(now) : k === 'strain' ? C.strain : C.sleep } as CSSProperties}><span>{k === 'sleepScore' ? 'Sleep' : METRICS[k].name}</span><b>{now === null ? '–' : Math.round(now)}</b><i><u style={{ width: `${now ?? 0}%` }} /></i><small className={`delta ${g ? toneOf(k, g.dir) : ''}`}>{!g ? 'average' : g.dir ? <><Arrow up={g.dir > 0} />{g.text}</> : 'unchanged'}</small></a> })}</div>
+  return <div className="avg3 card">{(['sleepScore', 'recovery', 'strain'] as const).map(k => { const { now, before } = r.avg[k], g = now !== null && before !== null ? gap(k, now, before) : null; return <a key={k} href={`#${k === 'sleepScore' ? 'sleep' : k}`} style={{ '--c': k === 'recovery' ? recColor(now) : k === 'strain' ? C.strain : C.sleep } as CSSProperties}><span>{k === 'sleepScore' ? 'Sleep' : METRICS[k].name}</span><b>{now === null ? '–' : Math.round(now)}{k === 'strain' && now !== null && <small>%</small>}</b><i><u style={{ width: `${Math.min(100, now ?? 0)}%` }} /></i><small className={`delta ${g ? toneOf(k, g.dir) : ''}`}>{!g ? 'average' : g.dir ? <><Arrow up={g.dir > 0} />{g.text}</> : 'unchanged'}</small></a> })}</div>
 }
-/** How many days the load suited the recovery of that morning */
+/** How many days ended inside their target strain */
 function Balance({ r }: { r: Report }) {
-  const L = r.week.map(d => (d ? strainFit(d) : 'unknown')), T = { below: ['Less than fits', '#66708F'], within: ['Fits', C.recovery], above: ['More than fits', C.alert], unknown: ['', ''] } as const
-  return r.fit.n ? <div className="fitdays" role="img" aria-label={`Strain fitted on ${r.fit.within} days, was higher on ${r.fit.above} and lower on ${r.fit.below}`}>{L.map((f, i) => <i key={i} style={{ background: T[f][1] || undefined }} />)}<p>{(['within', 'above', 'below'] as const).filter(k => r.fit[k]).map(k => <span key={k}><i style={{ background: T[k][1] }} />{T[k][0]} <b>{r.fit[k]}</b></span>)}</p></div> : null
+  const L = r.week.map(d => (d ? strainFit(d) : 'unknown')), T = { below: ['Below target', C.strain], within: ['Within target', C.recovery], above: ['Above target', C.alert], unknown: ['', ''] } as const
+  return r.fit.n ? <div className="fitdays" role="img" aria-label={`Strain was within the target on ${r.fit.within} days, above it on ${r.fit.above} and below it on ${r.fit.below}`}>{L.map((f, i) => <i key={i} style={{ background: T[f][1] || undefined }} />)}<p>{(['within', 'above', 'below'] as const).filter(k => r.fit[k]).map(k => <span key={k}><i style={{ background: T[k][1] }} />{T[k][0]} <b>{r.fit[k]}</b></span>)}</p></div> : null
 }
 function SleepSum({ r }: { r: Report }) {
   const { got, need, nights } = r.sleep!, share = got / need

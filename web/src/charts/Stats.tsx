@@ -2,12 +2,12 @@
  * Statistics. One period drives every chart of a page, and all of them share one grid: seven days,
  * thirty days, 26 weeks or twelve months as columns. A tap on a column shows its value and leads there.
  */
-import { averageOf, compare, HOUR, mean, METRICS, MIN, nums, pageOf, rangeOf, sd, slotsOf, strainFit, type Day, type MetricKey, type Slot, type Span } from '@core'
+import { averageOf, compare, HOUR, kindOf, mean, METRICS, MIN, nums, pageOf, rangeOf, sd, slotsOf, strainFit, strainTop, type Day, type MetricKey, type Slot, type Span } from '@core'
 import { scaleLinear } from 'd3-scale'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { date, dur, full, haptic, parts, store, time, useDay, useStore } from '../store'
-import { Arrow, Back, C, colorOf, gap, LEVEL, levelOf, recColor, Seg, short, STAGE, toneOf, useSize, ZONE, ZONE_NAME } from '../ui'
-import { bandPath, path, type P } from './base'
+import { Arrow, Back, C, colorOf, gap, LEVEL, levelOf, recColor, Seg, short, STAGE, STRESS, toneOf, useSize, ZONE, ZONE_NAME } from '../ui'
+import { bandPath, path, runs, type P } from './base'
 
 /* ---------- The period ---------- */
 
@@ -92,10 +92,11 @@ const Bar = ({ x, w, y, y0, fill, op = 1 }: { x: number; w: number; y: number; y
 function Top({ title, v, u, cap, long, children }: { title: string; v: ReactNode; u?: string; cap: string; long?: boolean; children?: ReactNode }) {
   return <header className={`stat ${long ? 'long' : ''}`}><div><h3>{title}</h3><p>{children}</p></div><div className="val"><b>{v}{u && <small>{u}</small>}</b><span>{cap}</span></div></header>
 }
-function Change({ k, now, before, span }: { k: MetricKey; now: number | null; before: number | null; span: Span }) {
+/** `less`: for minutes that are better when they are few */
+function Change({ k, now, before, span, less }: { k: MetricKey; now: number | null; before: number | null; span: Span; less?: boolean }) {
   if (now === null || before === null) return <span className="delta">{now === null ? '' : 'No earlier period to compare with'}</span>
   const { text, dir } = gap(k, now, before)
-  return <span className={`delta ${toneOf(k, dir)}`}>{dir ? <><Arrow up={dir > 0} />{text} <em>vs {BEFORE[span]}</em></> : <em>The same as {BEFORE[span]}</em>}</span>
+  return <span className={`delta ${toneOf(k, less ? -dir : dir)}`}>{dir ? <><Arrow up={dir > 0} />{text} <em>vs {BEFORE[span]}</em></> : <em>The same as {BEFORE[span]}</em>}</span>
 }
 const Open = ({ p, s }: { p: Period; s: Slot }) => (s.days.length ? <button className="link" onClick={() => p.open(s)}>{p.span === 'half' ? 'Show this week' : p.span === 'year' ? 'Show this month' : 'Open this day'}</button> : <span className="delta">No data</span>)
 const Missing = ({ title, needs }: { title: string; needs: string }) => <div className="statcard"><header className="stat"><div><h3>{title}</h3><p><span className="delta">Nothing recorded in this period. Needs {needs.toLowerCase()}.</span></p></div></header></div>
@@ -103,23 +104,25 @@ const Legend = ({ items }: { items: [string, string, string?, string?][] }) => <
 
 /* ---------- One value per day ---------- */
 
-const LINES: MetricKey[] = ['hrv', 'rhr', 'rr', 'spo2', 'temp', 'efficiency', 'weight', 'hr'], SCORES: MetricKey[] = ['recovery', 'sleepScore', 'strain', 'stress']
+const LINES: MetricKey[] = ['hrv', 'rhr', 'rr', 'spo2', 'temp', 'efficiency', 'weight', 'hr'], SCORES: MetricKey[] = ['recovery', 'sleepScore'], TENSE: MetricKey[] = ['stress', 'nightStress']
 const tag = (k: MetricKey, v: number, tight: boolean) => { const u = METRICS[k].unit; return u === 'min' ? (v >= 60 ? `${Math.floor(Math.round(v) / 60)}:${String(Math.round(v) % 60).padStart(2, '0')}` : String(Math.round(v))) : k === 'temp' ? parts(k, v)[0] : METRICS[k].digits ? v.toFixed(METRICS[k].digits) : v >= 10_000 && tight ? `${Math.round(v / 1000)}k` : short(v) }
 const axis = (k: MetricKey, v: number) => (METRICS[k].unit === 'min' ? (v % 60 ? `${v} min` : `${v / 60} h`) : v >= 1000 ? `${v / 1000}k` : String(v))
 export function Stat({ k, p, title = METRICS[k].name, goal, H }: { k: MetricKey; p: Period; title?: string; goal?: number; H?: number }) {
   const { days } = useStore(), pick = usePick(p), m = METRICS[k], line = LINES.includes(k), c = compare(days, p.slots, p.span, m.get), h = H ?? (line ? 172 : 186), col = colorOf(k)
   const L = p.slots.map(s => ({ s, v: averageOf(s.days, m.get), r: line && (p.span === 'week' || p.span === 'month') && s.days[0] ? rangeOf(k, s.days[0].base[k]) : null })), V = nums(L.map(q => q.v))
   if (!V.length) return <Missing title={title} needs={m.needs} />
-  const fit = k === 'strain' && (p.span === 'week' || p.span === 'month'), all = [...V, ...L.flatMap(q => q.r ?? [])], lo = line ? Math.min(...all) : 0, hi = SCORES.includes(k) ? 100 : Math.max(...all, goal ?? 0), pad = line ? (hi - lo || 1) * 0.14 : 0
-  const y = scaleLinear([lo - pad, hi + pad], [h - FOOT, roof(p)]), ticks = y.ticks(3).filter(t => line || t > 0).map((t): [number, string] => [y(t), axis(k, t)]), sel = pick.sel === null ? null : L[pick.sel], [a, u] = parts(k, sel ? sel.v : c.now), color = (v: number) => (k === 'recovery' ? recColor(v) : col)
+  const fit = k === 'strain' && (p.span === 'week' || p.span === 'month'), all = [...V, ...L.flatMap(q => q.r ?? [])], lo = line ? Math.min(...all) : 0, hi = SCORES.includes(k) ? 100 : TENSE.includes(k) ? Math.max(k === 'stress' ? 50 : 30, Math.max(...V) * 1.1) : k === 'strain' ? strainTop(...V, ...(fit ? L.map(q => q.s.days[0]?.target?.[1]) : [])) : Math.max(...all, goal ?? 0), pad = line ? (hi - lo || 1) * 0.14 : 0
+  const y = scaleLinear([lo - pad, hi + pad], [h - FOOT, roof(p)]), ticks = y.ticks(3).filter(t => line || t > 0).map((t): [number, string] => [y(t), axis(k, t)]), sel = pick.sel === null ? null : L[pick.sel], [a, u] = parts(k, sel ? sel.v : c.now), color = (v: number) => (k === 'recovery' ? recColor(v) : TENSE.includes(k) ? STRESS[kindOf(v)] : col)
   const days0 = p.slots.flatMap(s => s.days), fits = fit ? days0.map(strainFit).filter(f => f !== 'unknown') : [], hits = goal ? days0.filter(d => (m.get(d) ?? 0) >= goal).length : 0, known = days0.filter(d => m.get(d) !== null).length
   const lv = k === 'recovery' ? days0.reduce((o, d) => { if (d.recovery !== null) o[levelOf(d.recovery)]++; return o }, { good: 0, fair: 0, low: 0 }) : null
+  const lvs = TENSE.includes(k) ? (['low', 'medium', 'high'] as const).map(q => days0.filter(d => { const v = m.get(d); return v !== null && kindOf(v) === q }).length) : null
   return <div className="statcard"><Top title={title} v={a} u={u === '%' ? '%' : u} cap={sel ? slotName(sel.s, p.span) : 'average'}>{sel ? <Open p={p} s={sel.s} /> : <Change k={k} {...c} span={p.span} />}</Top>
     <Plot p={p} pick={pick} H={h} name={`${m.name} over time`} ticks={ticks} say={s => full(k, averageOf(s.days, m.get))}>{g => <>
       {line && <Band pts={L.flatMap((q, i) => (q.r ? [{ x: g.x(i), a: y(q.r[0]), b: y(q.r[1]) }] : []))} />}
       {!line && <line className="ground" x1="0" x2={g.W} y1={y(0)} y2={y(0)} />}
       {goal && goal <= hi && <g><line className="goal" x1="0" x2={g.W} y1={y(goal)} y2={y(goal)} /></g>}
-      {fit && L.map((q, i) => { const t = q.s.days[0]?.target; return t && <rect key={i} x={g.x(i) - g.bw / 2 - 4} width={g.bw + 8} y={y(t[1])} height={y(t[0]) - y(t[1])} rx="4" className="fits" opacity={g.op(i)} /> })}
+      {fit && p.span === 'month' && runs(L.flatMap((q, i) => { const t = q.s.days[0]?.target; return t ? [{ t: i, x: g.x(i), a: y(t[0]), b: y(t[1]) }] : [] }), 1).map(q => <path key={q[0].t} className="fits flat" d={bandPath([{ ...q[0], x: q[0].x - g.cw / 2 }, ...q, { ...q[q.length - 1], x: q[q.length - 1].x + g.cw / 2 }])} />)}
+      {fit && p.span === 'week' && L.map((q, i) => { const t = q.s.days[0]?.target; return t && <rect key={i} x={g.x(i) - g.bw / 2 - 4} width={g.bw + 8} y={y(t[1])} height={y(t[0]) - y(t[1])} rx="4" className="fits" opacity={g.op(i)} /> })}
       {line && <path d={path(L.flatMap((q, i) => (q.v === null ? [] : [[g.x(i), y(q.v)] as P])))} fill="none" stroke={col} strokeWidth="2.200" strokeLinejoin="round" opacity={sel ? 0.4 : 0.8} />}
       {L.map((q, i) => { if (q.v === null) return g.cw > 18 ? <circle key={i} cx={g.x(i)} cy={h - FOOT - 5} r="2" className="none" /> : null
         const big = g.cw > 18, show = p.span === 'week' || (p.span === 'year' && g.cw > 26), out = q.r && (q.v < q.r[0] || q.v > q.r[1])
@@ -127,7 +130,8 @@ export function Stat({ k, p, title = METRICS[k].name, goal, H }: { k: MetricKey;
           {show && <text className={`vtag ${fit && y(0) - y(q.v) > 24 ? 'in' : 'halo'}`} x={g.x(i)} y={y(q.v) + (line ? -12 : fit && y(0) - y(q.v) > 24 ? 17 : -7)} textAnchor="middle">{tag(k, q.v, g.tight)}</text>}</g> })}
     </>}</Plot>
     {lv && <Legend items={[[LEVEL.good, 'Well recovered', `${lv.good}`], [LEVEL.fair, 'Partly', `${lv.fair}`], [LEVEL.low, 'Under-recovered', `${lv.low}`]]} />}
-    {fit && fits.length > 0 && <Legend items={[[C.recovery, `Suited your recovery on ${fits.filter(f => f === 'within').length} of ${fits.length} days`, undefined, 'box']]} />}
+    {lvs && <Legend items={[[STRESS.low, 'Low', `${lvs[0]}`], [STRESS.medium, 'Medium', `${lvs[1]}`], [STRESS.high, 'High', `${lvs[2]}`]]} />}
+    {fit && fits.length > 0 && <Legend items={[[C.recovery, `Within your target on ${fits.filter(f => f === 'within').length} of ${fits.length} days`, undefined, 'box']]} />}
     {goal !== undefined && <Legend items={[['', `Goal of ${full(k, goal)} reached on ${hits} of ${known} days`, undefined, 'dash dotted']]} />}
     {line && L.some(q => q.r) && <Legend items={[['#8E97B8', 'Your usual range', undefined, 'box']]} />}
   </div>
@@ -171,25 +175,29 @@ export function SleepTimes({ p }: { p: Period }) {
       {p.span === 'week' && <><text className="vtag sm" x={g.x(i)} y={y(q.a) - 7} textAnchor="middle">{clock((q.a + 1440) % 1440).replace(' ', '')}</text><text className="vtag sm" x={g.x(i)} y={y(q.b!) + 16} textAnchor="middle">{clock(q.b!).replace(' ', '')}</text></>}</g>)}</>}</Plot></div>
 }
 
-/* ---------- Strain ---------- */
+/* ---------- Strain and stress ---------- */
 
-export function ZoneMinutes({ p }: { p: Period }) {
-  const { days } = useStore(), pick = usePick(p), L = p.slots.map(s => ({ s, v: ZONE.map((_, j) => averageOf(s.days, d => d.zones?.[j]) ?? 0) })), sums = L.map(q => q.v.reduce((a, b) => a + b, 0)), hi = Math.max(...sums), H = 176; if (!hi) return null
-  const y = scaleLinear([0, hi], [H - FOOT, roof(p)]), c = compare(days, p.slots, p.span, d => d.activeMin), all = p.slots.flatMap(s => s.days), sel = pick.sel === null ? null : L[pick.sel], avg = sel ? sel.v : ZONE.map((_, j) => averageOf(all, d => d.zones?.[j]) ?? 0)
-  return <div className="statcard"><Top title="Time in heart-rate zones" v={dur((sel ? sums[pick.sel!] : c.now) ?? 0)} cap={sel ? slotName(sel.s, p.span) : 'a day'}>{sel ? <Open p={p} s={sel.s} /> : <Change k="activeMin" {...c} span={p.span} />}</Top>
-    <Plot p={p} pick={pick} H={H} name="Minutes in heart-rate zones" ticks={y.ticks(3).filter(t => t > 0).map(t => [y(t), `${t} min`])} say={s => ZONE_NAME.map((n, j) => `${n} ${Math.round(averageOf(s.days, d => d.zones?.[j]) ?? 0)} min`).join(', ')}>{g => <><line className="ground" x1="0" x2={g.W} y1={y(0)} y2={y(0)} />{L.map((q, i) => { let b = 0; return <g key={i} opacity={g.op(i)}>{q.v.map((w, j) => { if (w < 0.5) return null; const y1 = y(b), y2 = y(b + w); b += w; return <rect key={j} className="barp" x={g.x(i) - g.bw / 2} width={g.bw} y={y2} height={Math.max(1.5, y1 - y2 - 1.5)} rx={Math.min(3, g.bw / 3)} fill={ZONE[j]} /> })}{g.cw > 26 && sums[i] > 0 && <text className="vtag" x={g.x(i)} y={y(sums[i]) - 7} textAnchor="middle">{Math.round(sums[i])}</text>}</g> })}</>}</Plot>
-    <Legend items={ZONE.map((z, j) => [z, ZONE_NAME[j], `${Math.round(avg[j])} min`])} /></div>
+/** Minutes a day, stacked by zone or level */
+function Minutes({ p, title, less, get, colors, names }: { p: Period; title: string; less?: boolean; get: (d: Day, j: number) => number | null | undefined; colors: readonly string[]; names: readonly string[] }) {
+  const { days } = useStore(), pick = usePick(p), all = (d: Day) => (get(d, 0) == null ? null : names.reduce((a, _, j) => a + (get(d, j) ?? 0), 0)), L = p.slots.map(s => ({ s, v: names.map((_, j) => averageOf(s.days, d => get(d, j)) ?? 0) })), sums = L.map(q => q.v.reduce((a, b) => a + b, 0)), hi = Math.max(...sums), H = 176; if (!hi) return null
+  const y = scaleLinear([0, hi], [H - FOOT, roof(p)]), c = compare(days, p.slots, p.span, all), sel = pick.sel === null ? null : L[pick.sel], avg = sel ? sel.v : names.map((_, j) => averageOf(p.slots.flatMap(s => s.days), d => get(d, j)) ?? 0)
+  return <div className="statcard"><Top title={title} v={dur((sel ? sums[pick.sel!] : c.now) ?? 0)} cap={sel ? slotName(sel.s, p.span) : 'a day'}>{sel ? <Open p={p} s={sel.s} /> : <Change k="activeMin" {...c} span={p.span} less={less} />}</Top>
+    <Plot p={p} pick={pick} H={H} name={title} ticks={(hi > 180 ? Array.from({ length: 4 }, (_, i) => (i + 1) * ([60, 120, 180, 240].find(s => hi / s < 3.5) ?? 300)).filter(t => t <= hi) : y.ticks(3).filter(t => t > 0)).map(t => [y(t), hi > 180 ? `${t / 60} h` : `${t} min`])} say={s => names.map((n, j) => `${n} ${Math.round(averageOf(s.days, d => get(d, j)) ?? 0)} min`).join(', ')}>{g => <><line className="ground" x1="0" x2={g.W} y1={y(0)} y2={y(0)} />{L.map((q, i) => { let b = 0; return <g key={i} opacity={g.op(i)}>{q.v.map((w, j) => { if (w < 0.5) return null; const y1 = y(b), y2 = y(b + w); b += w; return <rect key={j} className="barp" x={g.x(i) - g.bw / 2} width={g.bw} y={y2} height={Math.max(1.5, y1 - y2 - 1.5)} rx={Math.min(3, g.bw / 3)} fill={colors[j]} /> })}{g.cw > 26 && sums[i] > 0 && <text className="vtag" x={g.x(i)} y={y(sums[i]) - 7} textAnchor="middle">{hi > 180 ? tag('sleepMin', sums[i], true) : Math.round(sums[i])}</text>}</g> })}</>}</Plot>
+    <Legend items={names.map((n, j) => [colors[j], n, dur(avg[j])])} /></div>
 }
+export const ZoneMinutes = ({ p }: { p: Period }) => <Minutes p={p} title="Time in heart-rate zones" get={(d, j) => d.zones?.[j]} colors={ZONE} names={ZONE_NAME} />
+/** Time awake at medium and high stress. Low is what is left of the day. */
+export const StressMinutes = ({ p }: { p: Period }) => <Minutes p={p} title="Medium and high stress" less get={(d, j) => (d.stress ? [d.stress.mediumMin, d.stress.highMin][j] : null)} colors={[STRESS.medium, STRESS.high]} names={['Medium', 'High']} />
 const LEVELS = `linear-gradient(90deg,${LEVEL.good} 0 34%,${LEVEL.fair} 34% 67%,${LEVEL.low} 67%)`
-/** What you asked of your body next to what it had to give. Both run from 0 to 100. */
+/** What you asked of your body next to what it had to give, on one scale */
 export function Pair({ p, title = 'Strain and recovery', plain = false }: { p: Period; title?: string; plain?: boolean }) {
-  const pick = usePick(p), H = 184, y = scaleLinear([0, 100], [H - FOOT, roof(p)]), L = p.slots.map(s => ({ s, r: averageOf(s.days, d => d.recovery), v: averageOf(s.days, d => d.strain) })), all = p.slots.flatMap(s => s.days); if (!L.some(q => q.r !== null || q.v !== null)) return null
+  const pick = usePick(p), H = 184, L = p.slots.map(s => ({ s, r: averageOf(s.days, d => d.recovery), v: averageOf(s.days, d => d.strain) })), y = scaleLinear([0, strainTop(...L.map(q => q.v))], [H - FOOT, roof(p)]), all = p.slots.flatMap(s => s.days); if (!L.some(q => q.r !== null || q.v !== null)) return null
   const sel = pick.sel === null ? null : L[pick.sel], r = sel ? sel.r : averageOf(all, d => d.recovery), v = sel ? sel.v : averageOf(all, d => d.strain), f = (x: number | null) => (x === null ? '–' : String(Math.round(x)))
-  return <div className="statcard">{!plain && <header className="stat"><div><h3>{title}</h3><p>{sel ? <Open p={p} s={sel.s} /> : <span className="delta"><em>Side by side, both from 0 to 100</em></span>}</p></div>{sel && <div className="val"><span>{slotName(sel.s, p.span)}</span></div>}</header>}
+  return <div className="statcard">{!plain && <header className="stat"><div><h3>{title}</h3><p>{sel ? <Open p={p} s={sel.s} /> : <span className="delta"><em>Side by side on one scale</em></span>}</p></div>{sel && <div className="val"><span>{slotName(sel.s, p.span)}</span></div>}</header>}
     <Plot p={p} pick={pick} H={H} name={title} direct={p.span === 'week'} ticks={[50, 100].map(t => [y(t), String(t)])} say={s => `recovery ${f(averageOf(s.days, d => d.recovery))}, strain ${f(averageOf(s.days, d => d.strain))}`}>{g => { const w = Math.min(16, Math.max(2.5, g.cw * 0.34)), o = w / 2 + 1; return <><line className="ground" x1="0" x2={g.W} y1={y(0)} y2={y(0)} />{L.map((q, i) => <g key={i} opacity={g.op(i)}>
       {q.r !== null && <Bar x={g.x(i) - o} w={w} y={y(q.r)} y0={y(0)} fill={recColor(q.r)} />}{q.v !== null && <Bar x={g.x(i) + o} w={w} y={y(q.v)} y0={y(0)} fill={C.strain} />}
       {p.span === 'week' && <>{q.r !== null && <text className="vtag sm" x={g.x(i) - o} y={y(q.r) - 6} textAnchor="middle">{f(q.r)}</text>}{q.v !== null && <text className="vtag sm" x={g.x(i) + o} y={y(q.v) - 6} textAnchor="middle">{f(q.v)}</text>}</>}</g>)}</> }}</Plot>
-    <Legend items={[[sel ? recColor(r) : LEVELS, sel ? 'Recovery' : 'Recovery, average', f(r)], [C.strain, sel ? 'Strain' : 'Strain, average', f(v)]]} /></div>
+    <Legend items={[[sel ? recColor(r) : LEVELS, sel ? 'Recovery' : 'Recovery, average', f(r)], [C.strain, sel ? 'Strain' : 'Strain, average', v === null ? '–' : `${f(v)}%`]]} /></div>
 }
 
 /* ---------- Seven days without an axis, for lists ---------- */

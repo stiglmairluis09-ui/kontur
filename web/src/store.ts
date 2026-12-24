@@ -131,11 +131,8 @@ export function useRecords(date: string | undefined) {
   return r && r.date === date ? r.data : undefined
 }
 export function useBins(day: Day | undefined, r: DayRecords | null | undefined): StressBin[] {
-  const { settings, now } = useStore()
-  return useMemo(() => {
-    const rhr = day?.rhr ?? day?.base.rhr?.mean
-    return r && rhr && r.hr.length ? stressBins(r, { rhr, hrv: day?.base.hrv?.mean ?? day?.hrv ?? null, maxHr: settings.maxHr }, now) : []
-  }, [r, day?.rhr, settings.maxHr, now])
+  const { now } = useStore(), ref = day?.stress?.ref
+  return useMemo(() => (r && ref ? stressBins(r, ref, now) : []), [r, ref, now])
 }
 
 /** Tonight and the training that still fits. Recalculated when the day changes, not on every render. */

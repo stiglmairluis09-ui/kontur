@@ -23,7 +23,7 @@ export function Dial({ now, plan, bed, wake, onBed, onWake, last, r, rest, maxHr
     if (!r) return []
     const from = last && last.end > r.dayStart ? last.end : r.dayStart, n = new Map<number, [number, number]>()
     for (const h of r.hr) if (h.t >= from && h.t <= now) { const k = Math.floor((h.t - r.dayStart) / (7.5 * MIN)), o = n.get(k) ?? [0, 0]; n.set(k, [o[0] + h.v, o[1] + 1]) }
-    return [...n.entries()].map(([k, [s, c]]) => ({ f: (k + 0.5) / 192, x: reserve(s / c, rest, maxHr) }))
+    return [...n.entries()].map(([k, [s, c]]) => ({ f: (k + 0.5) / 192, x: reserve(s / c, rest, maxHr), z: zoneOf(s / c, maxHr) }))
   }, [r, last, now, rest, maxHr])
   const move = (which: 'bed' | 'wake', e: React.PointerEvent) => {
     const b = svg.current!.getBoundingClientRect(), a = Math.atan2(e.clientX - b.left - b.width / 2, b.top + b.height / 2 - e.clientY), min = Math.round((((a / (Math.PI * 2) + 1) % 1) * 1440) / 5) * 5, cur = which === 'bed' ? bed : wake, d = new Date(cur)
@@ -47,7 +47,7 @@ export function Dial({ now, plan, bed, wake, onBed, onWake, last, r, rest, maxHr
     <g fill="none" stroke={C.sleep}><path d={arc(fb, fw, R)} strokeWidth="30" opacity=".26" />{[-13, -8.500, -4, .500, 5, 9.500].map((o, i) => <path key={o} d={arc(fb, fw, R + o)} strokeWidth="1.100" opacity={0.4 + i * 0.09} />)}<path d={arc(fb, fw, R + 14)} strokeWidth="2.600" /></g>
     <circle cx={M} cy={M} r={IN} fill="none" stroke="rgba(176,188,255,.14)" />
     {last && <path d={arc(frac(last.start), frac(last.end), IN)} fill="none" stroke={C.sleep} strokeWidth="5" strokeLinecap="round" opacity=".75" />}
-    {ticks.map(q => { const z = zoneOf(q.x), l = 2 + Math.max(0, q.x - 0.05) * 23, [a, b] = at(q.f, IN - 2), [c, d] = at(q.f, IN + l * 0.95); return <path key={q.f} d={`M${a} ${b}L${c} ${d}`} stroke={z ? ZONE[z - 1] : '#59627F'} strokeWidth="2" strokeLinecap="round" /> })}
+    {ticks.map(q => { const { z } = q, l = 2 + Math.max(0, q.x - 0.05) * 23, [a, b] = at(q.f, IN - 2), [c, d] = at(q.f, IN + l * 0.95); return <path key={q.f} d={`M${a} ${b}L${c} ${d}`} stroke={z ? ZONE[z - 1] : '#59627F'} strokeWidth="2" strokeLinecap="round" /> })}
     <path d={`M${nx} ${ny}L${mx} ${my}`} stroke="#fff" strokeWidth="1.500" opacity=".85" /><circle cx={nx} cy={ny} r="3" fill="#fff" />
     {[0, 6, 12, 18].map(h => { const [a, b] = at(h / 24, IN - 22); return <text key={h} className="tick" x={a} y={b + 4} textAnchor="middle">{hourLabel(h)}</text> })}
     {knob('bed', bed, 'Bedtime')}{knob('wake', wake, 'Wake-up time')}

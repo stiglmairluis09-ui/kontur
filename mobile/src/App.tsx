@@ -29,6 +29,8 @@ void SplashScreen.preventAutoHideAsync()
  * the first sync waits for it, so that the days of last time are there the moment the app opens.
  */
 async function boot(): Promise<Boot> {
+  // Only the first start after such an update takes a moment longer. It must not take forever.
+  await Promise.race([health.prepare().catch(() => {}), new Promise(r => setTimeout(r, 4000))])
   const [status, facts, notes, prefs] = await Promise.all([health.status(), health.facts(), journal.all().catch(() => []), journal.prefs().catch(() => null)])
   const day = facts[openIndex(facts, Date.now())], last = day ? await health.stored(day.date).catch(() => null) : null
   return { status, facts, journal: notes, prefs, last }

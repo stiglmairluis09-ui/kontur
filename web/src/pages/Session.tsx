@@ -1,4 +1,4 @@
-import { beatsPerKm, bestName, course, hms, inSquare, isFoot, isRide, mean, mmss, nums, paceOf, reserve, sessionNotes, sessionsBefore, speedOf, zoneOf, type Course, type Day, type Sample, type Track, type WorkoutFacts } from '@core'
+import { beatsPerKm, bestName, course, hms, inSquare, isFoot, isRide, mean, mmss, nums, paceOf, sessionNotes, sessionsBefore, speedOf, strainFromLoad, zoneOf, type Course, type Day, type Sample, type Track, type WorkoutFacts } from '@core'
 import { scaleLinear } from 'd3-scale'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Along } from '../charts/Along'
@@ -38,7 +38,7 @@ export function Session({ id }: { id: string }) {
     ...(w.climbM != null ? [['Climbed', <>{grp(w.climbM)}<small>m</small></>] as [string, React.ReactNode]] : []),
     ...(cadence ? [['Cadence', <>{Math.round(cadence)}<small>/min</small></>] as [string, React.ReactNode]] : []),
     ...(w.kcal ? [['Active calories', grp(w.kcal)] as [string, React.ReactNode]] : []),
-    ...(w.load ? [['Load', Math.round(w.load)] as [string, React.ReactNode]] : []),
+    ...(w.load ? [['Strain', <>{Math.round(strainFromLoad(w.load))}<small>%</small></>] as [string, React.ReactNode]] : []),
   ]
   const best = Object.entries(w.best)
   return <div className="session"><Bar title={titleOf(w)} parent="activity"><span className="when">{date(w.start, { weekday: 'short', day: 'numeric', month: 'short' })}</span></Bar>
@@ -48,7 +48,7 @@ export function Session({ id }: { id: string }) {
     {notes.length > 0 && <section><Head title="What stands out" /><ul className="notes">{notes.slice(0, more ? 9 : 4).map(n => <li key={n.id} style={{ '--c': TONE[n.tone] } as React.CSSProperties}><i /><div><b>{n.title}</b><p>{n.text}</p></div></li>)}</ul>{notes.length > 4 && !more && <button className="link" onClick={() => { haptic(); setMore(true) }}>Show {notes.length - 4} more</button>}</section>}</div>
     <div className="two">
       <section className="wideleft">{r === undefined || loading ? <div className="wait tall" /> : hr.length || c ? <Along start={w.start} end={w.end} hr={hr} k={k} c={c} rest={rest} maxHr={settings.maxHr} ride={ride} t={t} onT={setT} onTouch={setTouch} /> : <><Head title="Along the way" /><p className="quiet">No heart rate was recorded during this session.</p></>}</section>
-      <div>{w.load !== null && <section><Head title="Intensity" /><ZoneBar z={w.zones} rest={rest} maxHr={settings.maxHr} />{w.drop !== null && w.drop >= 5 && <p className="note">Heart rate one minute after the end: {w.drop} bpm lower.</p>}</section>}
+      <div>{w.load !== null && <section><Head title="Intensity" /><ZoneBar z={w.zones} maxHr={settings.maxHr} />{w.drop !== null && w.drop >= 5 && <p className="note">Heart rate one minute after the end: {w.drop} bpm lower.</p>}</section>}
       {w.splits.length > 1 && <section><Head title={ride ? 'Every five kilometres' : 'Kilometre by kilometre'} /><Splits w={w} ride={ride} /></section>}</div>
     </div>
     {best.length > 0 && <section><Head title="Fastest stretches" /><dl className="stats s3">{best.map(([km, sec]) => <div key={km}><dt>{bestName(km)}</dt><dd>{hms(sec)}</dd></div>)}</dl></section>}
@@ -64,7 +64,7 @@ function Route({ k, c, hr, rest, maxHr, ride, t, onT, height }: { k: Track; c: C
   const colors = useMemo(() => {
     const step = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * LEVELS) / LEVELS
     if (tint === 'alt' && c.alt) { const a = Math.min(...c.alt), b = Math.max(...c.alt); return c.alt.map(q => HEIGHT(step((q - a) / Math.max(8, b - a)))) }
-    if (tint === 'hr' && hr.length) { let j = 0; return k.t.map(q => { while (j < hr.length - 1 && Math.abs(hr[j + 1].t - q) <= Math.abs(hr[j].t - q)) j++; const z = zoneOf(reserve(hr[j].v, rest, maxHr)); return Math.abs(hr[j].t - q) > 120_000 || !z ? '#66708F' : ZONE[z - 1] }) }
+    if (tint === 'hr' && hr.length) { let j = 0; return k.t.map(q => { while (j < hr.length - 1 && Math.abs(hr[j + 1].t - q) <= Math.abs(hr[j].t - q)) j++; const z = zoneOf(hr[j].v, maxHr); return Math.abs(hr[j].t - q) > 120_000 || !z ? '#66708F' : ZONE[z - 1] }) }
     return speed.map(q => (q ? SPEED(step((q - range[0]) / (range[1] - range[0] || 1))) : '#3A4259'))
   }, [tint, c, hr, speed, range])
   const i = t === null ? null : k.t.reduce((a, q, j) => (Math.abs(q - t) < Math.abs(k.t[a] - t) ? j : a), 0), pick = (j: number | null) => onT(j === null ? null : k.t[j])
@@ -93,7 +93,7 @@ function Splits({ w, ride }: { w: WorkoutFacts; ride: boolean }) {
     <p className="note">The middle is your average of {ride ? `${(3600 / avg).toFixed(1)} km/h` : `${mmss(avg)} per kilometre`}.{!ride && w.splits[w.splits.length - 1].km < 0.95 ? ' The last split is shorter.' : ''}</p></div>
 }
 
-/** Pace against pulse for runs, walks and rides. For everything else, the load of the last sessions. */
+/** Pace against pulse for runs, walks and rides. For everything else, the strain of the last sessions. */
 function Others({ days, w }: { days: Day[]; w: WorkoutFacts }) {
   const [ref, W] = useSize<HTMLDivElement>(), prev = sessionsBefore(days, w, 24), per = (isFoot(w.type) || isRide(w.type)) && !!paceOf(w) && !!w.avgHr, ride = isRide(w.type), H = 210, name = w.type.toLowerCase()
   const pts = per ? prev.filter(q => q.avgHr && paceOf(q)) : []
@@ -110,7 +110,7 @@ function Others({ days, w }: { days: Day[]; w: WorkoutFacts }) {
         {x.ticks(Math.max(2, Math.floor(W / 76))).map(q => <text key={q} className="tick" x={Math.max(14, x(q))} y={H - 8} textAnchor="middle">{q}{q === x.ticks(Math.max(2, Math.floor(W / 76)))[0] ? ' bpm' : ''}</text>)}</svg>}</div>
       <p className="note"><i className="k" style={{ background: '#fff' }} />This {name}<i className="k" style={{ background: C.strain }} />Earlier ones, the brighter the more recent. {ride ? 'Speed in km/h.' : 'Pace in minutes per kilometre.'}</p></section>
   }
-  const L = [...prev.slice(-11), w].filter(q => q.load !== null); if (L.length < 4) return null
-  const mx = Math.max(...L.map(q => q.load!)), avg = mean(L.slice(0, -1).map(q => q.load!))!
-  return <section><Head title={`Your last ${L.length} ${/(run|ride|walk|hike|swim)$/.test(name) ? `${name}s` : `${name} sessions`}`} /><p className="quiet">Load per session. This one brought {Math.round(w.load ?? 0)}, the ones before {Math.round(avg)} on average.</p><div className="loads" role="img" aria-label={L.map(q => `${date(q.start, { day: 'numeric', month: 'short' })}: ${Math.round(q.load!)}`).join(', ')}>{L.map(q => <div key={q.id} className={q.id === w.id ? 'on' : ''}><span>{Math.round(q.load!)}</span><i style={{ height: `${(q.load! / mx) * 100}%`, background: q.id === w.id ? SPORT(w.type) : undefined }} /></div>)}</div></section>
+  const L = [...prev.slice(-11), w].flatMap(q => (q.load === null ? [] : [{ id: q.id, start: q.start, v: strainFromLoad(q.load) }])); if (L.length < 4) return null
+  const mx = Math.max(...L.map(q => q.v)), avg = mean(L.slice(0, -1).map(q => q.v))!
+  return <section><Head title={`Your last ${L.length} ${/(run|ride|walk|hike|swim)$/.test(name) ? `${name}s` : `${name} sessions`}`} /><p className="quiet">Strain per session, in per cent. This one came to {Math.round(strainFromLoad(w.load ?? 0))}%, the ones before to {Math.round(avg)}% on average.</p><div className="loads" role="img" aria-label={L.map(q => `${date(q.start, { day: 'numeric', month: 'short' })}: ${Math.round(q.v)} per cent`).join(', ')}>{L.map(q => <div key={q.id} className={q.id === w.id ? 'on' : ''}><span>{Math.round(q.v)}</span><i style={{ height: `${(q.v / mx) * 100}%`, background: q.id === w.id ? SPORT(w.type) : undefined }} /></div>)}</div></section>
 }

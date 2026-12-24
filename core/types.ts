@@ -75,13 +75,24 @@ export interface SleepFacts {
   source: string
 }
 
-export type StressKind = 'rest' | 'low' | 'moderate' | 'high' | 'active' | 'none'
-export interface StressBin { t: number; score: number | null; kind: StressKind; hr: number | null; hrv: number | null }
+/** `active` is training and the minutes after it, where stress is not rated. `none` has no heart rate. */
+export type StressKind = 'low' | 'medium' | 'high' | 'active' | 'none'
+export interface StressBin { t: number; score: number | null; kind: StressKind; hr: number | null; hrv: number | null; asleep: boolean }
+/** What a day is measured against: your usual resting heart rate, your usual heart rate while sitting still, your usual nightly HRV */
+export interface StressRef { rest: number; still: number; hrv: number | null; maxHr: number }
 export interface StressFacts {
-  current: number | null; avg: number | null
+  ref: StressRef
+  /** Heart rate of this day while awake and still. The next days are measured against it. */
+  still: number | null
+  current: number | null
+  /** Average while awake, without training */
+  avg: number | null
+  /** Average while asleep */
+  night: number | null
   low: { t: number; score: number } | null
   high: { t: number; score: number } | null
-  restMin: number; highMin: number; activeMin: number
+  /** Minutes awake at each level, and minutes paused for training */
+  lowMin: number; mediumMin: number; highMin: number; activeMin: number
   hourly: (number | null)[]
 }
 
@@ -108,13 +119,17 @@ export interface JournalDay { date: string; tags: string[]; feel: number | null 
 /** Step one: facts measured or summed on a single day. No personal comparison yet. */
 export interface DayFacts {
   date: string; dayStart: number
+  /** Which version of the formulas calculated this day, see CALC */
+  v: number
+  /** Strain and stress of this day wait to be calculated again after an update */
+  stale?: true
   sleep: SleepFacts | null
   rhr: number | null; hrv: number | null; rr: number | null
   spo2: number | null; bodyTemp: number | null; skinTempDelta: number | null
   steps: number | null; distanceKm: number | null
   activeKcal: number | null; totalKcal: number | null; activeMin: number | null
   hrLast: Sample | null; avgHr: number | null; maxHr: number | null
-  /** Heart-rate based training impulse */
+  /** Minutes in heart-rate zones, weighted by intensity. Strain follows from it. `workoutLoad` is the share inside sessions. */
   load: number | null; workoutLoad: number | null
   zones: number[] | null
   workouts: WorkoutFacts[]
@@ -126,7 +141,7 @@ export interface DayFacts {
 export interface Baseline { mean: number; sd: number; n: number }
 
 export type MetricKey =
-  | 'sleepScore' | 'recovery' | 'strain' | 'stress' | 'sleepMin' | 'deepMin' | 'remMin' | 'efficiency'
+  | 'sleepScore' | 'recovery' | 'strain' | 'stress' | 'nightStress' | 'sleepMin' | 'deepMin' | 'remMin' | 'efficiency'
   | 'hrv' | 'rhr' | 'rr' | 'spo2' | 'temp' | 'steps' | 'activeKcal' | 'totalKcal' | 'activeMin' | 'hr' | 'load' | 'weight'
 
 /** Step two: facts plus everything that needs your history. */
@@ -136,8 +151,9 @@ export interface Day extends DayFacts {
   sleepNeedMin: number; sleepDebtMin: number
   recovery: number | null
   recoveryParts: { key: 'hrv' | 'rhr' | 'sleep' | 'rr' | 'temp'; z: number; weight: number }[]
+  /** Per cent, without an upper end */
   strain: number | null
-  /** Strain range that fits today's recovery */
+  /** Target strain: the range that fits this day */
   target: [number, number] | null
   base: Partial<Record<MetricKey, Baseline>>
 }

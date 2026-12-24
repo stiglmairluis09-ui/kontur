@@ -2,8 +2,9 @@
  * Statistics over longer periods: the columns of a chart, the comparison with the period before,
  * weekly goals, the weekly report and the health monitor. Only averages and counts of what was measured.
  */
-import { METRICS, rangeOf, strainFit } from './analyze'
+import { METRICS, rangeOf } from './analyze'
 import { addDays, dayStartOf, mean, MIN, nums } from './stats'
+import { strainFit } from './strain'
 import type { Day, DayFacts, Goals, MetricKey, WorkoutFacts } from './types'
 
 export const hasData = <T extends DayFacts>(d: T | null | undefined): d is T => !!d && (!!d.sleep || !!d.hrLast || d.steps !== null || d.hrv !== null || d.rhr !== null)
@@ -94,7 +95,7 @@ export function weekReport(days: Day[], t: number): Report {
     : fit.above >= 3 ? 'A demanding week that you handled well'
     : fit.below > fit.n / 2 ? 'There was room for more'
     : 'A mixed week'
-  const text = [fit.n ? `Strain fitted your recovery on ${fit.within} of ${fit.n} days.` : '', nights.length ? (short >= 10 ? `You slept about ${Math.round(short / 5) * 5} minutes a night less than you needed.` : 'You slept as much as you needed.') : ''].filter(Boolean).join(' ')
+  const text = [fit.n ? `Strain was within your target on ${fit.within} of ${fit.n} days.` : '', nights.length ? (short >= 10 ? `You slept about ${Math.round(short / 5) * 5} minutes a night less than you needed.` : 'You slept as much as you needed.') : ''].filter(Boolean).join(' ')
   return {
     from, week, n, avg, sleep: nights.length ? { got, need, nights: nights.length } : null, fit, title, text,
     sessions: { n: list.length, min: list.reduce((a, q) => a + (q.w.end - q.w.start) / MIN, 0), km: list.reduce((a, q) => a + (q.w.distanceKm ?? 0), 0) },

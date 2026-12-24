@@ -1,5 +1,5 @@
 /** Behind the three rings: what shaped the score of this day, and how it develops over weeks and months. */
-import { insights, mean, METRICS, nums, sleepInsights, strainFit, type Day, type DayRecords, type Insight, type MetricKey, type StressBin } from '@core'
+import { insights, mean, METRICS, nums, rangeText, sleepInsights, strainFit, strainFromLoad, strainParts, strainTop, type Day, type DayRecords, type Insight, type MetricKey, type StressBin } from '@core'
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { SleepStudio } from '../charts/SleepStudio'
 import { Pair, PeriodBar, SleepHours, SleepStages, SleepTimes, Stat, usePeriod, ZoneMinutes } from '../charts/Stats'
@@ -9,8 +9,8 @@ import { DayBar } from '../day'
 import { RingHero } from '../stage/Stage'
 import type { RingKey } from '../stage/engine'
 import { date, dur, full, grp, hourLabel, hub, parts, swap, time, useDay, useStore } from '../store'
-import { C, Chev, Delta, Empty, gap, Head, RangeTrack, recColor, TONE } from '../ui'
-import { Sessions } from './Activity'
+import { C, Chev, Delta, Empty, gap, Head, RangeTrack, recColor, SPORT, TONE } from '../ui'
+import { titleOf } from './Activity'
 import { FitBar, SHORT } from './Home'
 
 export function InsightList({ items }: { items: Insight[] }) {
@@ -36,8 +36,8 @@ function Factor({ href, name, v, u, bar, children, right }: { href?: string; nam
   return <li>{href ? <a href={href}>{body}</a> : <div>{body}</div>}</li>
 }
 const Meter = ({ v, color, mark }: { v: number; color: string; mark?: number }) => <div className="meter"><i style={{ width: `${Math.min(100, Math.max(1.5, v * 100))}%`, background: color }} />{mark !== undefined && <u style={{ left: `${Math.min(100, mark * 100)}%` }} />}</div>
-function Fact({ n, v, u, a, digits = 0, text, sub, low, flat }: { n: string; v?: number | null; u?: string; a?: number | null; digits?: number; text?: string; sub?: string; low?: boolean; flat?: boolean }) {
-  const df = v != null && a != null ? v - a : null, same = df !== null && Math.abs(df) < (digits ? 0.15 : 1)
+export function Fact({ n, v, u, a, digits = 0, text, sub, low, flat, near = digits ? 0.15 : 1 }: { n: string; v?: number | null; u?: string; a?: number | null; digits?: number; text?: string; sub?: string; low?: boolean; flat?: boolean; /** Differences below this are as usual */ near?: number }) {
+  const df = v != null && a != null ? v - a : null, same = df !== null && Math.abs(df) < near
   return <div><span>{n}</span><b>{text ?? (v == null ? '–' : v.toFixed(digits))}{u && v != null && <small>{u}</small>}</b><em className={df === null || same || flat ? '' : (df < 0) === !!low ? 'good' : 'watch'}>{sub ?? (df === null ? (v === null ? 'No reading' : '') : same ? 'As usual' : `${Math.abs(df).toFixed(digits)} ${df > 0 ? 'above' : 'below'} usual`)}</em></div>
 }
 
@@ -86,21 +86,33 @@ export function Recovery() {
 
 export function Strain({ records, bins }: { records: DayRecords | null | undefined; bins: StressBin[] }) {
   const { settings } = useStore(), { d, today, upto } = useDay(), feed = useMemo(() => insights(upto, hourLabel).filter(q => q.area === 'strain').slice(0, 2), [upto]); if (!d) return null
-  const over = <Over>{p => <><Stat k="strain" p={p} /><Pair p={p} title="Strain against recovery" /><ZoneMinutes p={p} /><Stat k="steps" p={p} goal={settings.goals.steps} /></>}</Over>, f = strainFit(d), [a, b] = d.target ?? [0, 0]
+  const over = <Over>{p => <><Stat k="strain" p={p} /><Pair p={p} title="Strain against recovery" /><ZoneMinutes p={p} /><Stat k="steps" p={p} goal={settings.goals.steps} /></>}</Over>, f = strainFit(d), t = d.target ? rangeText(d.target) : ''
   return <Deep k="strain" d={d} over={over}>
-    {d.strain === null ? <Empty title="Strain needs heart rate" text="Kontur adds up how long and how high your heart rate rises during the day." action={<a className="btn" href="#settings-source">Check the source</a>} /> : <>
-      <Say>{f === 'within' ? `Inside the range that suits your recovery, ${a} to ${b}.` : f === 'above' ? `${d.strain - b} above the range that suits your recovery, ${a} to ${b}.` : f === 'below' ? `${a - d.strain} below the range that suits your recovery, ${a} to ${b}.` : 'Without recovery, Kontur cannot say how much would fit.'}</Say><FitBar d={d} />
+    {d.stale ? <Stale /> : d.strain === null ? <Empty title="Strain needs heart rate" text="Kontur adds up how long and how high your heart rate rises during the day." action={<a className="btn" href="#settings-source">Check the source</a>} /> : <>
+      <Say>{f === 'within' ? `Inside your target strain of ${t}.` : f === 'above' ? `Past your target strain of ${t}.` : f === 'below' ? (today ? `Your target strain today is ${t}.` : `Below the target strain of ${t}.`) : 'Without recovery, Kontur cannot set a target strain.'}</Say><FitBar d={d} />
+      <Origin d={d} />
       <section><Head title="How the day built up" />{records ? <Timeline mode="strain" d={d} r={records} bins={bins} /> : <div className="wait tall" />}</section>
-      {d.zones && <section><Head title="Heart-rate zones" /><ZoneBar z={d.zones} rest={d.rhr ?? d.base.rhr?.mean ?? 60} maxHr={settings.maxHr} /></section>}
+      {d.zones && <section><Head title="Heart-rate zones" /><ZoneBar z={d.zones} maxHr={settings.maxHr} /><p className="note">Zones are shares of your maximum heart rate, set to {settings.maxHr} bpm. If that is not right for you, strain is not either. <a className="link" href="#settings-goals">Change it</a></p></section>}
       <section><Head title="In numbers" /><div className="quad"><Fact n="Steps" text={d.steps === null ? '–' : grp(d.steps)} sub={d.distanceKm !== null ? `${d.distanceKm.toFixed(1)} km` : undefined} /><Fact n="Active calories" text={d.activeKcal === null ? '–' : grp(d.activeKcal)} sub={d.totalKcal !== null ? `${grp(d.totalKcal)} in total` : undefined} /><Fact n="Average pulse" text={d.avgHr === null ? '–' : `${Math.round(d.avgHr)}`} u="bpm" sub="while awake" /><Fact n="Highest pulse" text={d.maxHr === null ? '–' : `${d.maxHr}`} u="bpm" sub={today ? 'so far' : 'that day'} /></div></section>
-      {d.workouts.length > 0 && <section><Head title="Sessions" /><Sessions days={[d]} limit={6} /></section>}
       {feed.length > 0 && <section><Head title="Worth knowing" /><InsightList items={feed} /></section>}</>}
   </Deep>
 }
 
+/** After an update that changed the formulas, until this day has had its turn */
+export const Stale = () => <Empty title="This day is being calculated again" text="Strain and stress work differently since this version. Kontur goes through your older days with the next updates, newest first." />
+/** Active and passive strain: every session on its own, then everything else */
+function Origin({ d }: { d: Day }) {
+  const p = strainParts(d), top = strainTop(d.strain); if (!p) return null
+  const L = d.workouts.map((w, i) => ({ w, i, v: w.load === null ? null : Math.round(strainFromLoad(w.load)) }))
+  return <section><Head title="Where it came from" /><ul className="factors card">
+    {L.map(({ w, i, v }) => <Factor key={w.id} href={`#workout-${d.date}-${i}`} name={titleOf(w)} v={v ?? '–'} u={v === null ? undefined : '%'} bar={<Meter v={(v ?? 0) / top} color={SPORT(w.type)} />} right={w.avgHr ? `${Math.round(w.avgHr)} bpm on average` : 'No heart rate'}>{time(w.start)} to {time(w.end)}</Factor>)}
+    <Factor name="Everyday movement" v={p.passive} u="%" bar={<Meter v={p.passive / top} color={C.strain} />} right={d.steps === null ? undefined : `${grp(d.steps)} steps${L.length ? ' in all' : ''}`}>{L.length ? 'Everything outside training' : 'No training on this day'}</Factor></ul>
+    {L.length > 0 && <p className="note">Each value stands for itself. Strain climbs more slowly the higher it gets, so together they come to {d.strain}% and not to their sum.</p>}</section>
+}
+
 /* ---------- One measurement ---------- */
 
-const TYPE: Partial<Record<MetricKey, string>> = { hr: 'HeartRate', hrv: 'HeartRateVariabilityRmssd', rhr: 'RestingHeartRate', rr: 'RespiratoryRate', steps: 'Steps', activeKcal: 'ActiveCaloriesBurned', totalKcal: 'TotalCaloriesBurned', spo2: 'OxygenSaturation', temp: 'SkinTemperature', activeMin: 'HeartRate', load: 'HeartRate', stress: 'HeartRate', weight: 'Weight', sleepMin: 'SleepSession', deepMin: 'SleepSession', remMin: 'SleepSession', efficiency: 'SleepSession', sleepScore: 'SleepSession' }
+const TYPE: Partial<Record<MetricKey, string>> = { hr: 'HeartRate', hrv: 'HeartRateVariabilityRmssd', rhr: 'RestingHeartRate', rr: 'RespiratoryRate', steps: 'Steps', activeKcal: 'ActiveCaloriesBurned', totalKcal: 'TotalCaloriesBurned', spo2: 'OxygenSaturation', temp: 'SkinTemperature', activeMin: 'HeartRate', load: 'HeartRate', stress: 'HeartRate', nightStress: 'HeartRate', weight: 'Weight', sleepMin: 'SleepSession', deepMin: 'SleepSession', remMin: 'SleepSession', efficiency: 'SleepSession', sleepScore: 'SleepSession' }
 export function Metric({ k, records, bins }: { k: MetricKey; records: DayRecords | null | undefined; bins: StressBin[] }) {
   const { status, settings } = useStore(), { d, upto } = useDay(), p = usePeriod(), feed = useMemo(() => insights(upto, hourLabel).filter(q => q.metrics.includes(k)).slice(0, 3), [upto, k]), m = METRICS[k]
   if (!m || !d) return <><DayBar parent="home" /><Empty title="This measurement does not exist" text="Go back to the start screen and choose one there." /></>

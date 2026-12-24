@@ -1,4 +1,5 @@
 /** Message protocol between the web UI and the React Native shell, and the web side of it. */
+import { onlyCurrent } from './analyze'
 import type { DayFacts, DayRecords, HealthSource, JournalDay, RecordType, SourceKind, SourceStatus, Track } from './types'
 
 export type Request =
@@ -41,14 +42,14 @@ export class NativeSource implements HealthSource {
       if (w) m.ok ? w.ok(m.data) : w.no(new Error(m.error))
     }
     const b = await this.call<Boot>({ type: 'boot' })
-    this.st = b.status; this.data = b.facts; this.notes = b.journal; this.prefs = b.prefs; this.last = b.last
+    this.st = b.status; this.data = b.facts.map(onlyCurrent); this.notes = b.journal; this.prefs = b.prefs; this.last = b.last
   }
   private emit() { this.subs.forEach(f => f()) }
   /** Changes that arrive while the days are being fetched lead to one more fetch, not to many */
   private async pull() {
     if (this.pulling) { this.again = true; return }
     this.pulling = true
-    try { do { this.again = false; this.last = null; this.data = await this.call<DayFacts[]>({ type: 'facts' }); this.emit() } while (this.again) } catch { /* the days on screen stay */ } finally { this.pulling = false }
+    try { do { this.again = false; this.last = null; this.data = (await this.call<DayFacts[]>({ type: 'facts' })).map(onlyCurrent); this.emit() } while (this.again) } catch { /* the days on screen stay */ } finally { this.pulling = false }
   }
   status() { return this.st }
   facts() { return this.data }

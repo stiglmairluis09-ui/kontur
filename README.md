@@ -6,7 +6,7 @@ Fitness-, Schlaf- und Recovery-App. Eine Oberfläche, drei Ziele: Web-Prototyp, 
 core/     Datenmodell, Scores, Strecken, Tagesplan, Tagebuch-Statistik, Bridge-Protokoll (TypeScript, ohne Abhängigkeiten)
 web/      Oberfläche: React, eigene Charts auf d3-Basis, Ringe in WebGL, eigene Karte. Baut zu einer einzigen HTML-Datei
 mobile/   iPhone- und Android-App: React Native (Expo), Apple Health, Google Health, Health Connect, verschlüsselte Datenbank, Hintergrund-Sync
-tests/    139 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Datenübernahme, Google-Anmeldung und Sync-Ablauf
+tests/    169 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tagebuch, Datenübernahme, Google-Anmeldung und Sync-Ablauf
 .github/  Baut die iPhone-App auf GitHubs Macs, ohne eigenen Mac
 ```
 
@@ -14,7 +14,7 @@ tests/    139 Tests für Berechnungen, Statistiken, Strecken, Karte, Plan, Tageb
 |---|---|
 | **Home** | Drei Ringe nebeneinander für Schlaf, Recovery und Strain, jeder öffnet seine eigene Seite. Darunter, was der Tag verträgt, Health Monitor und Stress, der Tag als Liste, die Ziele der letzten sieben Tage, ein Dashboard mit selbst gewählten Messwerten und Strain gegen Recovery |
 | **Sleep, Recovery, Strain** | Was den Wert geformt hat und wie er sich entwickelt. Ein Tippen auf die Reiter oder ein Wisch über den Ring wechselt zwischen ihnen |
-| **Health** | Fünf Nachtwerte gegen deinen eigenen üblichen Bereich, Stress im Tagesverlauf, Gewicht und Blutdruck |
+| **Health** | Fünf Nachtwerte gegen deinen eigenen üblichen Bereich, Stress in der Nacht und am Tag, Gewicht und Blutdruck |
 | **Plus-Knopf** | Notiz, heute Nacht planen, atmen, jetzt aktualisieren |
 | **Activity** | Eine Woche pro Seite und der Umfang von zwölf Wochen. Jede Einheit öffnet mit Strecke, Tempo, Puls und Höhe, Kilometerzeiten, Zonen und dem Vergleich mit deinen früheren |
 | **More** | Wochenbericht, Tagebuch, Schlafplan, Atmen und die Einstellungen |
@@ -134,6 +134,16 @@ Auf dem iPhone ist immer eine Quelle aktiv. Beim Wechsel beginnt der Verlauf neu
 
 `health.ios.ts` schaltet zwischen den beiden iPhone-Quellen um. Alle erfüllen dieselbe Schnittstelle (`mobile/src/backend.ts`), die Oberfläche merkt keinen Unterschied.
 
+**Nach einem Update mit neuen Formeln** rechnet die App die gespeicherten Tage selbst neu. Auf dem iPhone mit Google Health geschieht das für die letzten 30 Tage beim ersten Öffnen und ohne Internet, ältere Tage liest der nächste Sync noch einmal ein. Bis dahin zeigt ein alter Tag bei Strain und Stress, dass er neu berechnet wird, und keinen Wert nach der alten Rechnung (`CALC` in `core/analyze.ts`).
+
+## Strain und Stress
+
+**Strain** (`core/strain.ts`) steht in Prozent und hat nach oben kein Ende. Jede Minute zählt nach ihrer Herzfrequenzzone, im Training und im Alltag. Die Zonen beginnen bei 50, 60, 70, 80 und 90 % der maximalen Herzfrequenz, jede zählt 1,7-mal so viel wie die darunter. Die Skala steigt immer langsamer: Eine harte Einheit an einem normalen Tag ergibt etwa 100 %. Jede Einheit hat ihren eigenen Wert, der Alltag auch. Der Zielbereich geht vom üblichen Strain der letzten 14 Tage aus, steigt mit guter Recovery und sinkt mit schlechter und nach mehreren harten Tagen.
+
+**Stress** (`core/stress.ts`) reicht von 0 bis 100 mit den Stufen Low, Medium ab 40 und High ab 70. Alle fünf Minuten vergleicht Kontur Herzfrequenz und, wenn vorhanden, HRV mit dem, was für dich üblich ist. Dein üblicher Puls im Sitzen ergibt 30. Was Schritte erklären, wird abgezogen. Während einer Einheit und zwölf Minuten danach pausiert die Bewertung. Der Schlaf wird für sich bewertet, gegen deinen üblichen Ruhepuls und deine übliche nächtliche HRV.
+
+Beides hängt an der maximalen Herzfrequenz, die unter More, „You and your goals" steht.
+
 ## Strecken und Karte
 
 Kontur liest die GPS-Punkte einer Einheit einmal, wirft ungenaue Punkte und Sprünge weg und behält etwa alle vier Sekunden einen (`core/track.ts`). Daraus entstehen Kilometerzeiten, Tempo, Höhenmeter und schnellste Abschnitte. Gesamtstrecke und Höhenmeter der Uhr haben Vorrang, wenn sie vorliegen.
@@ -147,15 +157,15 @@ Verglichen wird der Morgen nach einem Tag mit und ohne die Notiz, jeweils als Ab
 ## Was die App ehrlich hält
 
 - Fehlende Werte sind `null` und werden als Lücke gezeigt. Der Cursor im Schlafdiagramm zeigt nur echte Messungen samt ihrer eigenen Uhrzeit.
-- Weder Apple Health noch Health Connect hat einen Datentyp für Stress in diesem Sinn. Der Wert ist eine Schätzung aus Herzfrequenz und HRV und überall so beschriftet.
+- Weder Apple Health noch Health Connect hat einen Datentyp für Stress in diesem Sinn. Der Wert ist eine Schätzung aus Herzfrequenz und HRV. Die Stress-Seite sagt das und nennt, was sie nicht unterscheiden kann.
 - Alle Hinweise sind Statistik auf dem Gerät, kein Sprachmodell. Zusammenhänge erscheinen erst ab 21 Tagespaaren und p < 0,01 und nie als Ursache.
 - Der Plan sagt, was bei dir üblicherweise passiert, nicht was passieren wird.
 - Der übliche Bereich eines Messwerts umfasst zwei Streuungen um dein gleitendes Mittel, also etwa 19 von 20 gewöhnlichen Tagen. Er ist kein medizinischer Grenzwert.
-- Die Formeln stehen in der App unter More und im Code in `core/analyze.ts`.
+- Die Formeln stehen in der App unter More und im Code in `core/analyze.ts`, `core/strain.ts` und `core/stress.ts`.
 
 ## Stand
 
-Geprüft: Typen, 139 Tests, der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect.
+Geprüft: Typen, 169 Tests, der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect.
 
 **Nicht mit echten Diensten und Geräten geprüft:** das Verhalten auf einem echten iPhone oder Android-Handy, die Anmeldung und der Abruf bei der echten Google Health API, echte GPS-Strecken, echte Kacheln von OpenFreeMap und die Oberfläche in Safaris Browser-Engine.
 

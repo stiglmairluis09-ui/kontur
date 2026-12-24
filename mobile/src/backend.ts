@@ -5,6 +5,8 @@ export interface Backend {
   status(): Promise<SourceStatus>
   askFor(types: RecordType[]): Promise<void>
   openSettings(): void
+  /** Calculates stored days again after an update that changed the formulas. Does nothing at any other time. */
+  prepare(): Promise<void>
   sync(): Promise<void>
   resume(): Promise<void>
   facts(): Promise<DayFacts[]>

@@ -10,7 +10,7 @@
  *  - GPS routes are read once per session and kept as a few hundred points.
  *  - Apple Health is locked together with the phone. A sync that hits the lock ends quietly.
  */
-import { addDays, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, mean, nums, RECORD_TYPES, summarizeDay, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus } from '@core'
+import { addDays, CALC, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, RECORD_TYPES, refOf, summarizeDay, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus } from '@core'
 import { AuthorizationRequestStatus, clearBackgroundTypes, configureBackgroundTypes, getRequestStatusForAuthorization, isHealthDataAvailable, isObjectTypeAvailable, isProtectedDataAvailable, queryCategorySamples, queryQuantitySamples, queryStatisticsCollectionForQuantity, queryWorkoutSamples, requestAuthorization, subscribeToChanges, UpdateFrequency, type ObjectTypeIdentifier } from '@kingstinct/react-native-healthkit'
 import { Linking } from 'react-native'
 import { appleRoute, assembleAppleDay, emptyRange, type AppleRange, type AppleWorkout, type Pt, type Seg } from './apple'
@@ -133,8 +133,8 @@ async function compute(on: Set<Id>, wrist: Seg[], a: number, b: number) {
   const now = Date.now(), maxHr = Number((await db.getKv('maxHr')) ?? MAX_HR), lead = addDays(a, -REF), r = await read(on, lead - 16 * HOUR, Math.min(b, now + HOUR), a), tracks = await db.tracksOf(r.workouts.filter(w => w.start >= a).map(w => w.id))
   const done: DayFacts[] = [], seen = JSON.parse((await db.getKv('seen')) ?? '{}') as Partial<Record<RecordType, { at: number; source: string }>>
   for (let d = lead; d < b && d <= now; d = addDays(d, 1)) {
-    const prev = done.slice(-REF), rec = assembleAppleDay(d, addDays(d, 1), dateKey(d), r, wrist)
-    const f = summarizeDay(rec, { rhr: mean(nums(prev.map(p => p.rhr))), hrv: mean(nums(prev.map(p => p.hrv))), maxHr }, now, tracks)
+    const rec = assembleAppleDay(d, addDays(d, 1), dateKey(d), r, wrist)
+    const f = summarizeDay(rec, refOf(done, maxHr), now, tracks)
     done.push(f); if (d >= a) { await db.saveFacts(f); note(seen, rec) }
   }
   await db.setKv('seen', JSON.stringify(seen))
@@ -146,8 +146,11 @@ function note(seen: Partial<Record<RecordType, { at: number; source: string }>>,
   put('ExerciseSession', end(r.workouts)?.end); put('OxygenSaturation', end(r.spo2)?.t); put('BodyTemperature', end(r.bodyTemp)?.t); put('SkinTemperature', end(r.skinTempDelta)?.t); put('BloodPressure', end(r.bloodPressure)?.t); put('Weight', end(r.weight)?.t)
 }
 
+/** After an update that changed the formulas, all days are read and calculated again, newest first */
+export async function prepare() { if ((await db.getKv('calc')) === String(CALC)) return; await db.setKv('from', null); await db.setKv('calc', String(CALC)) }
+
 async function run() {
-  if (await db.getKv('paused')) return
+  await prepare(); if (await db.getKv('paused')) return
   const types = await asked(); if (!types.length || !isProtectedDataAvailable()) return
   state = 'syncing'; lastError = null; emit('status')
   const on = new Set(identifiers(types)), today = dayStartOf(Date.now()), end = addDays(today, 1), wrist = await wristYear(on), limit = addDays(today, -YEAR), from = await db.getKv('from')

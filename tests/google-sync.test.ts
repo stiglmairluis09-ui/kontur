@@ -40,7 +40,7 @@ vi.stubGlobal('fetch', async (url: string, o: any = {}) => {
   const f = /^([a-z_]+)\.([a-z_.]+) >= "([^"]+)" AND \1\.\2 < "([^"]+)"$/.exec(u.searchParams.get('filter')!)!; expect(f[1]).toBe(type.replace(/-/g, '_'))
   const p = page((g.points[type] ?? []).filter(x => { const v = x._t as string; return f[2] === 'date' || f[2].includes('civil') ? v.slice(0, 10) >= f[3] && v.slice(0, 10) < f[4] : Date.parse(v) >= Date.parse(f[3]) && Date.parse(v) < Date.parse(f[4]) }), 25, u.searchParams.get('pageToken')); return json({ dataPoints: p.items, ...(p.next ? { nextPageToken: p.next } : {}) })
 })
-import { addDays, dateKey, dayStartOf } from '../core/index'
+import { addDays, CALC, dateKey, dayStartOf, onlyCurrent } from '../core/index'
 import { cancel } from '../mobile/src/googleclient'
 import { line, mem, wipe } from './stubs/memdb'
 import { SCOPES } from '../mobile/src/google'
@@ -127,6 +127,21 @@ describe('Google Health on iPhone', () => {
   it('explains a sideloaded copy and leaves Google Health connected', async () => {
     g.roll.steps = [steps(0, 10)]; await login(); g.entitled = false; await expect(health.askFor(['Steps'])).rejects.toThrow(/sideloading/); expect((await health.status()).kind).toBe('google-health'); expect(got(0).steps).toBe(10)
     g.entitled = true; await health.askFor(['Steps']); expect((await health.status()).kind).toBe('apple-health'); expect(g.revoked.length).toBe(1)
+  })
+  it('calculates stored days again after an update that changed the formulas', async () => {
+    // Two hours at 120 bpm on each of these days, one average a minute
+    const pulse = (ago: number, bpm = 120) => Array.from({ length: 24 }, (_, i) => { const t = addDays(today, -ago) + i * 5 * M; return { startTime: iso(t), endTime: iso(t + M), heartRate: { beatsPerMinuteAvg: bpm } } })
+    g.roll['heart-rate'] = [40, 5, 4, 3, 2, 1].flatMap(a => pulse(a)); g.points['daily-resting-heart-rate'] = Array.from({ length: 60 }, (_, i) => rhr(i, 55)); await login()
+    const want = got(3).load, far = got(40).load; expect(want).toBeGreaterThan(100); expect(far).toBeCloseTo(want, 6)
+    for (const f of mem.facts.values()) { delete f.v; if (f.load !== null) f.load = 9; f.stress = { restMin: 5 } } mem.kv.delete('calc'); g.reqs = []; g.off = true
+    // At once and without the internet for the last 30 days
+    await health.prepare(); expect(g.reqs).toEqual([]); expect(got(3)).toMatchObject({ v: CALC, load: want }); expect(got(3).stress.ref.rest).toBe(55); expect(got(40).v).toBeUndefined(); expect(onlyCurrent(got(40)).load).toBeNull()
+    // The rest with the next sync, and never twice
+    g.off = false; await health.sync(); expect((await health.status()).error).toBeNull(); expect(got(40)).toMatchObject({ v: CALC, load: far }); g.reqs = []; await health.prepare(); await health.sync(); expect(g.reqs.length).toBeLessThan(40)
+  })
+  it('applies a new maximum heart rate at once', async () => {
+    g.roll['heart-rate'] = [40, 2].flatMap(a => Array.from({ length: 24 }, (_, i) => { const t = addDays(today, -a) + i * 5 * M; return { startTime: iso(t), endTime: iso(t + M), heartRate: { beatsPerMinuteAvg: 130 } } })); g.points['daily-resting-heart-rate'] = [rhr(40, 55), rhr(2, 55)]; await login(); const was = got(2).load, z = got(2).zones
+    const off = health.onChange(w => { if (w === 'changed') seen.push(got(2).load, got(40).load) }), seen: number[] = []; await health.setMaxHr(210); await health.sync(); off(); expect(seen[0]).toBeLessThan(was); expect(seen[1]).toBeCloseTo(was, 6); expect(got(40).load).toBeCloseTo(got(2).load, 6); expect(z.indexOf(Math.max(...z))).toBe(1); expect(got(2).zones[2]).toBe(0); expect(got(2).stress.ref.maxHr).toBe(210)
   })
   it('exports and deletes', async () => {
     g.roll.steps = [steps(0, 10), steps(40, 70)]; await login(); const j = JSON.parse(await health.exportAll([])); expect(j).toMatchObject({ format: 'kontur-export', hrv: 'rmssd' }); expect(j.days[0].steps[0].v).toBe(70)

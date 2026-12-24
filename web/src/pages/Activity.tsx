@@ -1,4 +1,4 @@
-import { addDays, bestEfforts, bestName, daysWithin, dayStartOf, hms, isFoot, isRide, mean, mmss, nums, paceOf, speedOf, type Day, type WorkoutFacts } from '@core'
+import { addDays, bestEfforts, bestName, daysWithin, dayStartOf, hms, isFoot, isRide, mean, mmss, nums, paceOf, speedOf, strainTop, type Day, type WorkoutFacts } from '@core'
 import { useMemo, useState } from 'react'
 import { RouteGlyph } from '../map/RouteMap'
 import { date, dur, go, grp, haptic, hub, time, useRecords, useStore } from '../store'
@@ -44,8 +44,8 @@ export function Activity() {
 
 /** One week as seven columns. Training is stacked by session, steps carry the goal line. */
 function Week({ week, view, goal, now }: { week: { t: number; day: Day | null }[]; view: 'time' | 'steps' | 'strain'; goal: number; now: number }) {
-  const val = (d: Day | null) => (!d ? 0 : view === 'time' ? d.workouts.reduce((s, w) => s + minutes(w), 0) : view === 'steps' ? d.steps ?? 0 : d.strain ?? 0), mx = view === 'strain' ? 100 : Math.max(view === 'steps' ? goal * 1.1 : 60, ...week.map(q => val(q.day)))
-  return <div className={`week ${view}`} role="img" aria-label={week.map(q => `${date(q.t, { weekday: 'long' })}: ${view === 'time' ? `${Math.round(val(q.day))} minutes` : view === 'steps' ? `${grp(val(q.day))} steps` : `strain ${val(q.day)}`}`).join(', ')}>
+  const val = (d: Day | null) => (!d ? 0 : view === 'time' ? d.workouts.reduce((s, w) => s + minutes(w), 0) : view === 'steps' ? d.steps ?? 0 : d.strain ?? 0), mx = view === 'strain' ? strainTop(...week.map(q => q.day?.strain)) : Math.max(view === 'steps' ? goal * 1.1 : 60, ...week.map(q => val(q.day)))
+  return <div className={`week ${view}`} role="img" aria-label={week.map(q => `${date(q.t, { weekday: 'long' })}: ${view === 'time' ? `${Math.round(val(q.day))} minutes` : view === 'steps' ? `${grp(val(q.day))} steps` : `strain ${val(q.day)} per cent`}`).join(', ')}>
     {view === 'steps' && <u style={{ bottom: `calc(26px + (100% - 50px) * ${goal / mx})` }}><small>Goal {grp(goal)}</small></u>}
     {week.map(q => { const v = val(q.day), today = dayStartOf(now) === q.t; return <div key={q.t} className={`${today ? 'today' : ''} ${q.t > now ? 'later' : ''}`}>
       <span>{v ? (view === 'steps' ? (v / 1000).toFixed(1) + 'k' : Math.round(v)) : ''}</span>
@@ -94,9 +94,4 @@ function Bests({ days }: { days: Day[] }) {
   const run = useMemo(() => bestEfforts(days, 'run'), [days]), ride = useMemo(() => bestEfforts(days, 'ride'), [days]); if (!run.length && !ride.length) return null
   const L = [...run.map(q => ({ ...q, k: 'Run' })), ...(run.length < 3 ? ride.map(q => ({ ...q, k: 'Ride' })) : [])]
   return <section><Head title="Your best times" /><ul className="bests">{L.map(q => <li key={q.k + q.km}><button onClick={() => go(`workout-${q.day.date}-${q.i}`)}><small>{q.k === 'Ride' ? 'Ride, ' : ''}{bestName(q.km)}</small><b>{hms(q.sec)}</b><small>{date(q.day.dayStart, { day: 'numeric', month: 'short' })}</small></button></li>)}</ul><p className="note">The fastest stretch of each length inside any {run.length ? 'run' : 'ride'} with GPS that Kontur can see.</p></section>
-}
-/** Short list for the strain page */
-export function Sessions({ days, limit }: { days: Day[]; limit: number }) {
-  const L = [...days].reverse().flatMap(d => [...d.workouts].reverse().map(w => ({ d, w, i: d.workouts.indexOf(w) }))).slice(0, limit)
-  return L.length ? <ul className="rows">{L.map(q => <Row key={q.w.id} {...q} />)}</ul> : <p className="quiet">No training sessions in this period.</p>
 }

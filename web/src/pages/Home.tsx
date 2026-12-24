@@ -1,5 +1,5 @@
 /** Start screen: three rings, what the day asks for, what is in it, the week, and the measurements you chose. */
-import { addDays, dateKey, dayAt, dayMessage, dayReview, dayStartOf, METRICS, nextStep, strainFit, vitalsOf, vitalTone, weekGoals, word, type Day, type DayRecords, type MetricKey, type StressBin, type Vital } from '@core'
+import { addDays, dateKey, dayAt, dayMessage, dayReview, dayStartOf, kindOf, METRICS, nextStep, rangeText, strainFit, strainTop, vitalsOf, vitalTone, weekGoals, word, type Day, type DayRecords, type MetricKey, type StressBin, type Vital } from '@core'
 import { useState, type CSSProperties } from 'react'
 import { Mini, Pair, sevenDays } from '../charts/Stats'
 import { StressRiver } from '../charts/Timeline'
@@ -38,10 +38,11 @@ export function Home({ bins, records }: { bins: StressBin[]; records: DayRecords
 
 /* ---------- What today asks for ---------- */
 
+/** Strain against its target. The scale ends at 100%, or further when the day went past it. */
 export function FitBar({ d }: { d: Day }) {
   if (d.strain === null || !d.target) return null
-  const [a, b] = d.target
-  return <div className="fitbar" role="img" aria-label={`Strain ${d.strain}, the range that fits is ${a} to ${b}`}><i style={{ left: `${a}%`, width: `${b - a}%` }} /><u style={{ width: `${d.strain}%` }} /><small style={{ left: `${a}%` }}>{a}</small><small style={{ left: `${b}%` }}>{b}</small></div>
+  const [a, b] = d.target, top = strainTop(d.strain, b), at = (v: number) => `${(v / top) * 100}%`
+  return <div className="fitbar" role="img" aria-label={`Strain ${d.strain}%, target ${rangeText(d.target)}`}><i style={{ left: at(a), width: at(b - a) }} /><u style={{ width: at(d.strain) }} /><small style={{ left: at(a) }}>{a}%</small><small style={{ left: at(b) }}>{b}%</small></div>
 }
 function Outlook({ d, today }: { d: Day; today: boolean }) {
   const { now } = useStore(), { plan, options } = usePlan(), msg = today ? dayMessage(d) : dayReview(d), n = today ? nextStep(d, plan, options, now) : null, sport = n?.option?.from === 'you' ? n.option.name.toLowerCase() : 'training', [a, b] = n?.minutes ?? [0, 0]
@@ -63,9 +64,9 @@ function Monitor({ list }: { list: Vital[] }) {
 }
 function StressTile({ d, bins, today }: { d: Day; bins: StressBin[]; today: boolean }) {
   const s = d.stress, v = s ? (today ? s.current : s.avg) : null, live = bins.filter(b => b.kind !== 'none'), n = 26, step = Math.max(1, live.length / n)
-  const bars = live.length < 6 ? [] : Array.from({ length: Math.min(n, live.length) }, (_, i) => { const g = live.slice(Math.floor(i * step), Math.max(Math.floor(i * step) + 1, Math.floor((i + 1) * step))), q = g.filter(b => b.score !== null); return { h: q.length ? q.reduce((a, b) => a + b.score!, 0) / q.length : 0, k: q.length ? q[q.length >> 1].kind : 'active' as const } })
+  const bars = live.length < 6 ? [] : Array.from({ length: Math.min(n, live.length) }, (_, i) => { const g = live.slice(Math.floor(i * step), Math.max(Math.floor(i * step) + 1, Math.floor((i + 1) * step))), q = g.filter(b => b.score !== null); const m = q.length ? q.reduce((a, b) => a + b.score!, 0) / q.length : 0; return { h: m, k: q.length ? kindOf(m) : 'active' as const } })
   return <a className="card tile" href="#stress"><h3>Stress<Chev /></h3>{bars.length ? <svg className="strip" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true">{bars.map((b, i) => <rect key={i} x={i * (130 / bars.length)} width={130 / bars.length - 1.600} y={44 - Math.max(3, b.h * 0.44)} height={Math.max(3, b.h * 0.44)} rx="1.200" style={{ fill: STRESS[b.k] }} opacity={b.k === 'active' ? 0.45 : 1} />)}</svg> : <div className="strip" />}
-    <p>{v === null ? 'Needs heart rate' : <><b>{Math.round(v)}</b> {word.stress(v).toLowerCase()} {today ? 'now' : 'on average'}</>}</p></a>
+    <p>{v === null ? (d.stale ? 'Being calculated' : 'Needs heart rate') : <><b>{Math.round(v)}</b> {word.stress(v).toLowerCase()} {today ? 'now' : 'on average'}</>}</p></a>
 }
 
 /* ---------- My day ---------- */
@@ -97,7 +98,7 @@ function MyWeek({ d }: { d: Day }) {
 
 /* ---------- My dashboard ---------- */
 
-const CHOICE: MetricKey[] = ['hrv', 'rhr', 'rr', 'spo2', 'temp', 'sleepMin', 'deepMin', 'remMin', 'efficiency', 'steps', 'activeMin', 'activeKcal', 'totalKcal', 'stress', 'weight']
+const CHOICE: MetricKey[] = ['hrv', 'rhr', 'rr', 'spo2', 'temp', 'sleepMin', 'deepMin', 'remMin', 'efficiency', 'steps', 'activeMin', 'activeKcal', 'totalKcal', 'stress', 'nightStress', 'weight']
 export function MetricRow({ k, d, i, today }: { k: MetricKey; d: Day; i: number; today: boolean }) {
   const { days, settings: { goals } } = useStore(), v = METRICS[k].get(d), b = d.base[k]?.mean, [a, u] = parts(k, v), grow = today && GROWING.includes(k), g = v !== null && b !== undefined ? gap(k, v, b) : null
   return <li><a href={`#metric-${k}`}><span><b>{SHORT(k)}</b><small>{b === undefined ? (v === null ? 'No data' : 'Learning what is usual') : `usually ${full(k, b)}`}</small></span><Mini k={k} days={days} end={i} />

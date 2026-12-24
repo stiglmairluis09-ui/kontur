@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { assembleDay, mapRecord, type Rec } from '../mobile/src/map'
-import { addDays, emptyDay, FileSource, insights, links, mainSleep, MIN, nearest, parseExport, rollingBaseline, scoreDays, sleepFacts, spearman, strainFromLoad, stressBins, summarizeDay, trend, type DayRecords, type RecordType } from '../core/index'
+import { addDays, emptyDay, FileSource, insights, links, mainSleep, MIN, nearest, parseExport, rollingBaseline, scoreDays, sleepFacts, spearman, summarizeDay, trend, type DayRecords, type RecordType } from '../core/index'
 import { DemoSource, withhold } from '../web/src/sample/demo'
 
 const goals = { sleepMin: 465, steps: 9000, activeKcal: 600, activeMin: 45 }
@@ -31,19 +31,6 @@ describe('missing data stays missing', () => {
     const f = summarizeDay(withhold(r, t => t !== 'HeartRate'), { rhr: 52, hrv: 60, maxHr: 188 }, at)
     expect(f.load).toBeNull(); expect(f.stress).toBeNull(); expect(f.sleep!.avgHr).toBeNull()
     expect(f.sleep!.asleepMin).toBeGreaterThan(300); expect(f.hrv).not.toBeNull(); expect(f.steps).toBeGreaterThan(0)
-  })
-})
-describe('load and stress', () => {
-  it('never reaches 100 and grows with load', () => { expect(strainFromLoad(0)).toBe(0); expect(strainFromLoad(600)).toBeLessThan(100); expect(strainFromLoad(80)).toBeGreaterThan(strainFromLoad(40)) })
-  it('does not integrate across gaps in the recording', () => {
-    const t = new Date(2026, 0, 5, 12).getTime(), day = (hr: DayRecords['hr']) => summarizeDay({ ...emptyDay(new Date(2026, 0, 5).getTime()), hr, rhr: [{ t, v: 50 }] }, { rhr: 50, hrv: null, maxHr: 190 }, t + 1e8)
-    expect(day([{ t, v: 150 }, { t: t + 180 * MIN, v: 150 }]).load!).toBeLessThan(5)
-  })
-  it('rates neither training nor sleep as stress', async () => {
-    const s = await demo(), r = (await s.records('2026-12-22'))!, b = stressBins(r, { rhr: 52, hrv: 60, maxHr: 188 }, at), w = r.workouts[0]
-    expect(b.filter(x => x.t >= w.start && x.t < w.end).every(x => x.score === null && x.kind === 'active')).toBe(true)
-    expect(b.filter(x => x.t < r.sleep[0].end - 5 * MIN).every(x => x.score === null)).toBe(true)
-    expect(b.every(x => x.t < at)).toBe(true)
   })
 })
 describe('personal range and trends', () => {

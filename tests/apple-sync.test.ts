@@ -31,7 +31,7 @@ vi.mock('@kingstinct/react-native-healthkit', () => {
 vi.mock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: async () => {} })); vi.mock('expo-crypto', () => ({})); vi.mock('expo-web-browser', () => ({}))
 vi.mock('../mobile/src/db', () => import('./stubs/memdb'))
 import * as health from '../mobile/src/health.ios'
-import { addDays, dateKey, dayStartOf } from '../core/index'
+import { addDays, CALC, dateKey, dayStartOf } from '../core/index'
 import { line, mem, wipe } from './stubs/memdb'
 
 const today = dayStartOf(Date.now()), STEP = 'HKQuantityTypeIdentifierStepCount', one = (ago: number, v: number) => ({ start: addDays(today, -ago), end: addDays(today, -ago) + 300_000, v }), steps = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago)))?.steps ?? null
@@ -65,6 +65,11 @@ describe('Apple Health sync', () => {
   })
   it('stays empty after deleting until asked again', async () => {
     hk.q.set(STEP, [one(0, 100)]); await ask(['Steps']); await health.wipe(); await health.sync(); expect(mem.facts.size).toBe(0); await health.resume(); await health.sync(); expect(steps(0)).toBe(100)
+  })
+  it('calculates every day again after an update that changed the formulas', async () => {
+    const H = 3_600_000, pulse = [1, 200].flatMap(ago => Array.from({ length: 60 }, (_, i) => { const t = addDays(today, -ago) + 10 * H + i * 60_000; return { start: t, end: t, v: 125 } })), day = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago)))
+    hk.q.set('HKQuantityTypeIdentifierHeartRate', pulse); hk.q.set('HKQuantityTypeIdentifierRestingHeartRate', [one(1, 55), one(200, 55)]); await ask(['HeartRate', 'RestingHeartRate']); const load = day(1).load; expect(load).toBeGreaterThan(60); expect(day(200).load).toBeCloseTo(load, 6)
+    for (const f of mem.facts.values()) { delete f.v; f.load = 9 } mem.kv.delete('calc'); await health.prepare(); await health.sync(); expect(day(1)).toMatchObject({ v: CALC, load }); expect(day(200)).toMatchObject({ v: CALC, load }); hk.reads = 0; await health.prepare(); expect(hk.reads).toBe(0)
   })
   it('exports a file the app can import again', async () => {
     hk.q.set(STEP, [one(0, 100), one(40, 70)]); await ask(['Steps']); const j = JSON.parse(await health.exportAll([])); expect(j).toMatchObject({ format: 'kontur-export', hrv: 'sdnn' }); expect(j.days.length).toBe(41); expect(j.days[0].steps[0].v).toBe(70)

@@ -18,6 +18,7 @@ export const latest = async (): Promise<{ type: RecordType; at: number; source: 
 export const firstRecordAt = async () => (mem.rec.size ? Math.min(...[...mem.rec.values()].map(r => r.end)) : null)
 export const saveFacts = async (...l: DayFacts[]) => l.forEach(f => mem.facts.set(f.date, copy(f)))
 export const allFacts = async (): Promise<DayFacts[]> => [...mem.facts.values()].sort((a, b) => a.dayStart - b.dayStart)
+export const factsBetween = async (a: number, b: number): Promise<DayFacts[]> => (await allFacts()).filter(f => f.dayStart >= a && f.dayStart < b)
 export const factsBefore = async (d: number, n: number): Promise<DayFacts[]> => [...mem.facts.values()].filter(f => f.dayStart < d).sort((a, b) => b.dayStart - a.dayStart).slice(0, n)
 export const saveTrack = async (id: string, k: Track | null) => { mem.tracks.set(id, copy(k)) }
 export const tracksOf = async (ids: string[]) => Object.fromEntries(ids.flatMap(i => (mem.tracks.has(i) ? [[i, mem.tracks.get(i)!]] : []))) as Record<string, Track | null>
@@ -26,6 +27,7 @@ export const routesIn = async (days: DayRecords[]) => Object.fromEntries(days.fl
 export const keepTracks = async (ids: Set<string>) => { for (const i of [...mem.tracks.keys()]) if (!ids.has(i)) mem.tracks.delete(i) }
 export const saveRaw = async (d: string, r: DayRecords) => setKv(`raw:${d}`, JSON.stringify(r))
 export const loadRaw = async (d: string) => JSON.parse(mem.kv.get(`raw:${d}`) ?? 'null') as DayRecords | null
+export const rawDates = async () => [...mem.kv.keys()].filter(k => k.startsWith('raw:')).map(k => k.slice(4)).sort()
 export const pruneRaw = async (b: string) => { for (const k of [...mem.kv.keys()]) if (k.startsWith('raw:') && k < `raw:${b}`) mem.kv.delete(k) }
 export const wipe = async () => { mem.kv.clear(); mem.rec.clear(); mem.facts.clear(); mem.tracks.clear() }
 

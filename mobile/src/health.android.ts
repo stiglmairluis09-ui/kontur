@@ -9,7 +9,7 @@
  *  4. GPS routes of other apps are private in Health Connect. Until you allow all of them, each one
  *     is asked for when you open the session, and then kept.
  */
-import { addDays, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, mean, nums, RECORD_TYPES, summarizeDay, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus, type Track } from '@core'
+import { addDays, CALC, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, RECORD_TYPES, refOf, summarizeDay, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus, type Track } from '@core'
 import { FeatureStatus, getChanges, getFeatureStatus, getGrantedPermissions, getSdkStatus, HealthConnectFeature, initialize, openHealthConnectSettings, readRecord, readRecords, requestExerciseRoute, requestPermission, SdkAvailabilityStatus, type HealthConnectRecordResult } from 'react-native-health-connect'
 import { PermissionsAndroid, Platform } from 'react-native'
 import * as db from './db'
@@ -135,11 +135,12 @@ async function compute(days: Set<number>) {
 }
 async function summarize(d: number, maxHr: number, now: number) {
   const prev = await db.factsBefore(d, 21), r = await dayRecords(d)
-  return summarizeDay(r, { rhr: mean(nums(prev.map(p => p.rhr))), hrv: mean(nums(prev.map(p => p.hrv))), maxHr }, now, await db.tracksOf(r.workouts.map(w => w.id)))
+  return summarizeDay(r, refOf(prev, maxHr), now, await db.tracksOf(r.workouts.map(w => w.id)))
 }
 async function dayRecords(d: number): Promise<DayRecords> { const end = addDays(d, 1); return assembleDay(d, end, dateKey(d), await db.recordsBetween(d - 16 * HOUR, end)) }
 
 async function run() {
+  await prepare(); if ((await db.getKv('calc')) === 'rest') { await recompute(); await db.setKv('calc', String(CALC)); emit('changed') }
   if ((await availability()) !== 'yes' || (await db.getKv('paused'))) return
   const g = await granted()
   // Withdrawn permissions take their data with them
@@ -154,6 +155,11 @@ async function run() {
 /** Safe to call at any time. Parallel calls share one run. */
 export function sync() {
   return (running ??= run().then(() => { state = 'idle' }, e => { state = 'error'; lastError = busy(e) ? 'Health Connect limits how much can be read at once. The import continues with the next sync.' : `Sync failed: ${e instanceof Error ? e.message : String(e)}` }).finally(() => { running = null; emit('changed') }))
+}
+/** After an update that changed the formulas: the last days at once, all others with the next sync */
+export async function prepare() {
+  const c = await db.getKv('calc'); if (c === String(CALC) || c === 'rest') return
+  const f = await db.allFacts(); await compute(new Set(f.slice(-8).map(d => d.dayStart))); await db.setKv('calc', f.length > 8 ? 'rest' : String(CALC)); if (f.length) emit('changed')
 }
 async function recompute() { const f = await db.allFacts(); await compute(new Set(f.map(d => d.dayStart))) }
 

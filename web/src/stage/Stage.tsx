@@ -66,16 +66,16 @@ export function RingHero({ d, focus = null }: { d: Day | undefined; focus?: Ring
   }, [focus, engine])
   useEffect(() => () => slot(null, null), [])
   const p = box && place(box), vals: Record<RingKey, number | null> = { sleep: d?.sleepScore ?? null, recovery: d?.recovery ?? null, strain: d?.strain ?? null }
-  const say: Record<RingKey, string> = { sleep: word.sleep(vals.sleep), recovery: word.recovery(vals.recovery), strain: word.strain(vals.strain) }
+  const say: Record<RingKey, string> = { sleep: word.sleep(vals.sleep), recovery: word.recovery(vals.recovery), strain: d?.stale ? 'Being calculated again' : word.strain(vals.strain) }
   return <div ref={ref} className={`hero ${focus ? 'focus' : ''}`}>
     {box && p && <FlatRings gone={!!engine} vals={vals} c={focus ? [p.focus] : p.rings} keys={focus ? [focus] : RINGS} w={box.w} h={box.h} />}
-    {p && !focus && RINGS.map((k, i) => { const c = p.rings[i]; return <a key={k} className="ring" href={`#${k}`} onClick={() => { haptic('soft'); engine?.pulse(i) }} style={{ left: c.x - c.r, top: c.y - c.r, width: c.r * 2, height: c.r * 2, '--r': `${c.r}px` } as React.CSSProperties} aria-label={`${LABEL[k]} ${vals[k] ?? 'no data'}, ${say[k]}. Open details`}>
-      <b className={vals[k] === null ? 'none' : ''}><Count value={vals[k]} /></b><strong>{LABEL[k]}<Chev /></strong></a> })}
-    {p && focus && <div className="focusnum" style={{ top: p.focus.y }}><b><Count value={vals[focus]} /></b><span>{say[focus]}</span></div>}
+    {p && !focus && RINGS.map((k, i) => { const c = p.rings[i]; return <a key={k} className="ring" href={`#${k}`} onClick={() => { haptic('soft'); engine?.pulse(i) }} style={{ left: c.x - c.r, top: c.y - c.r, width: c.r * 2, height: c.r * 2, '--r': `${c.r}px` } as React.CSSProperties} aria-label={`${LABEL[k]} ${vals[k] === null ? 'no data' : `${vals[k]}${k === 'strain' ? ' per cent' : ''}`}, ${say[k]}. Open details`}>
+      <b className={vals[k] === null ? 'none' : ''}><Count value={vals[k]} />{k === 'strain' && vals[k] !== null && <small>%</small>}</b><strong>{LABEL[k]}<Chev /></strong></a> })}
+    {p && focus && <div className="focusnum" style={{ top: p.focus.y }}><b><Count value={vals[focus]} />{focus === 'strain' && vals[focus] !== null && <small>%</small>}</b><span>{say[focus]}</span></div>}
   </div>
 }
 /** What stands there until the canvas has drawn its first frame, and for browsers without WebGL2 */
 function FlatRings({ gone, vals, c, keys, w, h }: { gone: boolean; vals: Record<RingKey, number | null>; c: Circle[]; keys: RingKey[]; w: number; h: number }) {
   return <svg className={`flat ${gone ? 'gone' : ''}`} width={w} height={h} aria-hidden="true">{keys.map((k, i) => <g key={k} fill="none" stroke={k === 'recovery' ? recColor(vals[k]) : C[k]} transform={`rotate(-90 ${c[i].x} ${c[i].y})`}>
-    <circle cx={c[i].x} cy={c[i].y} r={c[i].r} opacity=".25" strokeWidth="1.500" /><circle cx={c[i].x} cy={c[i].y} r={c[i].r} strokeWidth="6" strokeLinecap="round" pathLength={100} strokeDasharray={`${vals[k] ?? 0} 100`} /></g>)}</svg>
+    <circle cx={c[i].x} cy={c[i].y} r={c[i].r} opacity=".25" strokeWidth="1.500" /><circle cx={c[i].x} cy={c[i].y} r={c[i].r} strokeWidth="6" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.min(100, vals[k] ?? 0)} 100`} /></g>)}</svg>
 }

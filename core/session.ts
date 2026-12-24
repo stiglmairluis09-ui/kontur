@@ -1,6 +1,7 @@
 /** What stands out in one session, compared with your own earlier ones of the same kind. */
 import { isFoot, isRide, isRun, METRICS } from './analyze'
 import { mean, median, nums, pct } from './stats'
+import { strainFromLoad } from './strain'
 import type { Day, WorkoutFacts } from './types'
 
 export interface Note { id: string; tone: 'good' | 'watch' | 'info'; title: string; text: string; weight: number }
@@ -58,7 +59,7 @@ export function sessionNotes(days: Day[], day: Day, w: WorkoutFacts): Note[] {
   }
 
   // Its place in the day, and the night after
-  if (w.load && day.load && day.load > 0) { const p = Math.min(100, Math.round((w.load / day.load) * 100)), al = median(nums(prev.map(q => q.load))); add({ id: 'share', tone: 'info', title: `${p}% of the day’s load came from this`, text: al === null ? `Load ${Math.round(w.load)}.` : `Load ${Math.round(w.load)}. Your ${names} usually bring ${Math.round(al)}.`, weight: 0.34 + (al ? Math.min(0.25, Math.abs(pct(w.load, al)) / 160) : 0) }) }
+  if (w.load && day.load && day.load > 0) { const s = (l: number) => Math.round(strainFromLoad(l)), p = Math.min(100, Math.round((w.load / day.load) * 100)), al = median(nums(prev.map(q => q.load))); add({ id: 'share', tone: 'info', title: `This session came to a strain of ${s(w.load)}%`, text: `${p}% of what your heart did that day.${al === null ? '' : ` Your ${names} usually come to ${s(al)}%.`}`, weight: 0.34 + (al ? Math.min(0.25, Math.abs(pct(w.load, al)) / 160) : 0) }) }
   const next = days[days.indexOf(day) + 1]
   if (next?.recovery != null) { const h = next.hrv !== null && next.base.hrv ? pct(next.hrv, next.base.hrv.mean) : null; add({ id: 'after', tone: next.recovery >= 65 ? 'good' : next.recovery < 45 ? 'watch' : 'info', title: `The next morning your recovery was ${next.recovery}`, text: h === null ? `Your average is ${Math.round(mean(nums(days.slice(-30).map(METRICS.recovery.get))) ?? 0)}.` : `HRV was ${Math.abs(h) < 3 ? 'at' : `${Math.abs(h).toFixed(0)}% ${h > 0 ? 'above' : 'below'}`} your average.`, weight: 0.52 }) }
   return out.sort((a, b) => b.weight - a.weight)

@@ -72,6 +72,7 @@ export async function saveFacts(...list: DayFacts[]) {
   })
 }
 export async function allFacts() { return (await (await db()).getAllAsync<{ json: string }>('SELECT json FROM facts ORDER BY day_start')).map(r => JSON.parse(r.json) as DayFacts) }
+export async function factsBetween(a: number, b: number) { return (await (await db()).getAllAsync<{ json: string }>('SELECT json FROM facts WHERE day_start >= ? AND day_start < ? ORDER BY day_start', a, b)).map(r => JSON.parse(r.json) as DayFacts) }
 export async function factsBefore(dayStart: number, n: number) { return (await (await db()).getAllAsync<{ json: string }>('SELECT json FROM facts WHERE day_start < ? ORDER BY day_start DESC LIMIT ?', dayStart, n)).map(r => JSON.parse(r.json) as DayFacts) }
 
 /* GPS routes by session. `null` means that the session has none, a missing entry that nobody has looked yet. */
@@ -86,6 +87,7 @@ export async function keepTracks(ids: Set<string>) { const d = await db(); for (
 /** Whole days as received, for sources that can only be read online */
 export async function saveRaw(date: string, r: DayRecords) { await setKv(`raw:${date}`, JSON.stringify(r)) }
 export async function loadRaw(date: string) { const v = await getKv(`raw:${date}`); return v ? (JSON.parse(v) as DayRecords) : null }
+export async function rawDates() { return (await (await db()).getAllAsync<{ k: string }>("SELECT k FROM kv WHERE k >= 'raw:' AND k < 'raw;' ORDER BY k")).map(r => r.k.slice(4)) }
 export async function pruneRaw(before: string) { await (await db()).runAsync("DELETE FROM kv WHERE k >= 'raw:' AND k < ?", `raw:${before}`) }
 
 /** Deletes every record, result, route and sync position. */

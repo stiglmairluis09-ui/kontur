@@ -1,11 +1,10 @@
 /** Heart rate, pace and height of one session on one shared axis. The cursor is shared with the map. */
-import { mmss, reserve, valueAt, zoneOf, type Course, type Sample, type Track } from '@core'
+import { mmss, valueAt, ZONES, zoneOf, type Course, type Sample, type Track } from '@core'
 import { scaleLinear } from 'd3-scale'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { time } from '../store'
 import { C, Seg, useSize, ZONE, ZONE_NAME } from '../ui'
 import { echoes, path, runs, thin, timeTicks, useScrub, type P } from './base'
-import { EDGES } from './Zones'
 
 interface Props { start: number; end: number; hr: Sample[]; k: Track | null; c: Course | null; rest: number; maxHr: number; ride: boolean; t: number | null; onT: (t: number | null) => void; onTouch: (on: boolean) => void }
 
@@ -22,7 +21,7 @@ export function Along({ start, end, hr, k, c, rest, maxHr, ride, t, onT, onTouch
   const on = { ...cur.on, onPointerUp: lift, onPointerCancel: lift, onPointerDown: (e: React.PointerEvent) => { clearTimeout(off.current); cur.on.onPointerDown(e); if (e.pointerType !== 'mouse') onTouch(true); put(pos(e)) }, onPointerMove: (e: React.PointerEvent) => { cur.on.onPointerMove(e); if (e.pointerType === 'mouse' || e.buttons || e.pressure > 0) put(pos(e)) }, onPointerLeave: (e: React.PointerEvent) => { cur.on.onPointerLeave(e); if (e.pointerType === 'mouse') onT(null) }, onKeyDown: (e: React.KeyboardEvent) => { const s = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (e.key === 'Escape') onT(null); if (s) { e.preventDefault(); onT(Math.min(end, Math.max(start, (t ?? (start + end) / 2) + s * ((end - start) / 100) * (e.shiftKey ? 5 : 1)))) } } }
   const pos = (e: React.PointerEvent) => { const r = e.currentTarget.getBoundingClientRect(), q = Math.min(1, Math.max(0, (e.clientX - r.left) / iw)); return km ? q * total : start + q * (end - start) }
 
-  const lo = hr.length ? Math.min(...hr.map(h => h.v)) : 60, hi = hr.length ? Math.max(...hr.map(h => h.v)) : 160, bpm = (q: number) => rest + q * (maxHr - rest)
+  const lo = hr.length ? Math.min(...hr.map(h => h.v)) : 60, hi = hr.length ? Math.max(...hr.map(h => h.v)) : 160, bpm = (q: number) => q * maxHr
   const HH = hr.length ? 178 : 0, PH = c ? 112 : 0, AH = c?.alt ? 84 : 0, gap = 34, y1 = HH ? 22 : 0, y2 = HH + (HH ? gap : 22), y3 = y2 + PH + gap, H = (AH ? y3 + AH : PH ? y2 + PH : HH) + 26
   const yh = scaleLinear([Math.max(rest, lo - 6), hi + 5], [HH - 4, y1])
   const lines = useMemo(() => runs(hr, 90_000).map(g => thin(g, W * 1.3).map(h => [at(h.t), yh(h.v)] as P)), [hr, W, km])
@@ -36,7 +35,7 @@ export function Along({ start, end, hr, k, c, rest, maxHr, ride, t, onT, onTouch
   const alt = c?.alt, aLo = alt ? Math.min(...alt) : 0, aHi = alt ? Math.max(...alt) : 1, ya = scaleLinear([aLo - Math.max(3, (aHi - aLo) * 0.12), Math.max(aHi, aLo + 12)], [AH - 2, 8])
   const land = useMemo(() => (alt && k ? thin(alt.map((q, i) => ({ t: k.t[i], v: q })), W).map(q => [at(q.t), ya(q.v)] as P) : []), [alt, k, W, km])
 
-  const h = t === null || !hr.length ? null : hr.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)), i = t === null || !k ? null : k.t.reduce((a, q, j) => (Math.abs(q - t) < Math.abs(k.t[a] - t) ? j : a), 0), z = h ? zoneOf(reserve(h.v, rest, maxHr)) : 0, near = h && t !== null && Math.abs(h.t - t) < 90_000 ? h : null
+  const h = t === null || !hr.length ? null : hr.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)), i = t === null || !k ? null : k.t.reduce((a, q, j) => (Math.abs(q - t) < Math.abs(k.t[a] - t) ? j : a), 0), z = h ? zoneOf(h.v, maxHr) : 0, near = h && t !== null && Math.abs(h.t - t) < 90_000 ? h : null
   const cx = t === null ? 0 : Math.min(iw, Math.max(0, at(t))), sec = t === null ? 0 : Math.max(0, (t - start) / 1000)
   return <div className="along" ref={ref}>
     <div className={`swap ${t !== null ? 'on' : ''}`}>
@@ -46,10 +45,10 @@ export function Along({ start, end, hr, k, c, rest, maxHr, ride, t, onT, onTouch
     </div>
     {W > 0 && <div className="plot" style={{ height: H }} {...on} tabIndex={0} role="slider" aria-label="Position in the session" aria-valuemin={0} aria-valuemax={Math.round((end - start) / 1000)} aria-valuenow={Math.round(sec)} aria-valuetext={t === null ? 'Use arrow keys to move through the session' : `${c ? `${(c.d[i!] / 1000).toFixed(1)} kilometres, ` : ''}${near ? `${near.v} beats per minute` : 'no heart rate'}`}>
       <svg width={W} height={H} aria-hidden="true">
-        <defs><linearGradient id={`${id}z`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={yh(bpm(1))} y2={yh(bpm(0))}>{[1, .9, .8, .65, .5, .3, 0].flatMap((q, j, a) => (j ? [<stop key={`${j}a`} offset={1 - a[j - 1]} stopColor={j === 6 ? '#59627F' : ZONE[5 - j]} />, <stop key={`${j}b`} offset={1 - q} stopColor={j === 6 ? '#59627F' : ZONE[5 - j]} />] : []))}</linearGradient></defs>
+        <defs><linearGradient id={`${id}z`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={yh(bpm(1))} y2={yh(bpm(0))}>{[1, .9, .8, .7, .6, .5, 0].flatMap((q, j, a) => (j ? [<stop key={`${j}a`} offset={1 - a[j - 1]} stopColor={j === 6 ? '#59627F' : ZONE[5 - j]} />, <stop key={`${j}b`} offset={1 - q} stopColor={j === 6 ? '#59627F' : ZONE[5 - j]} />] : []))}</linearGradient></defs>
         {HH > 0 && <g>
           <text className="lanel hi" x="0" y="10">Heart rate</text>
-          {EDGES.map((q, j) => { const a = yh(bpm(q)), b = j < 4 ? yh(bpm(EDGES[j + 1])) : yh(bpm(1)), top = Math.max(y1, b), bot = Math.min(HH - 4, a); return bot - top < 1 ? null : <g key={q}><rect x="0" width={iw} y={top} height={bot - top} fill={ZONE[j]} opacity=".07" />{a > y1 + 6 && a < HH - 6 && <text className="lanel" x={W} y={a + 4} textAnchor="end">{Math.round(bpm(q))}</text>}{a > y1 && a < HH - 4 && <line className="lane" x1="0" x2={iw} y1={a} y2={a} />}</g> })}
+          {ZONES.map((q, j) => { const a = yh(bpm(q)), b = j < 4 ? yh(bpm(ZONES[j + 1])) : yh(bpm(1)), top = Math.max(y1, b), bot = Math.min(HH - 4, a); return bot - top < 1 ? null : <g key={q}><rect x="0" width={iw} y={top} height={bot - top} fill={ZONE[j]} opacity=".07" />{a > y1 + 6 && a < HH - 6 && <text className="lanel" x={W} y={a + 4} textAnchor="end">{Math.round(bpm(q))}</text>}{a > y1 && a < HH - 4 && <line className="lane" x1="0" x2={iw} y1={a} y2={a} />}</g> })}
           {lines.map((p, j) => <g key={j}>{echoes(p, HH - 4, 7).map((d, n) => <path key={n} d={d} fill="none" stroke={`url(#${id}z)`} strokeWidth=".9" opacity={0.4 - n * 0.05} />)}<path d={path(p)} fill="none" stroke={`url(#${id}z)`} strokeWidth="2.600" strokeLinejoin="round" strokeLinecap="round" /></g>)}
           <line className="avg" x1="0" x2={iw} y1={yh(mean)} y2={yh(mean)} />
           {peak && t === null && <g><circle cx={at(peak.t)} cy={yh(peak.v)} r="4" fill={C.ink} stroke="#000" strokeWidth="1.500" /><text className="lanel hi halo" x={Math.min(iw - 18, Math.max(18, at(peak.t)))} y={yh(peak.v) - 9} textAnchor="middle">{peak.v}</text></g>}

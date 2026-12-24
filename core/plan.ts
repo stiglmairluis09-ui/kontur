@@ -2,13 +2,12 @@
  * Looks ahead instead of back: when to go to bed tonight, and which training still fits today.
  * Everything comes from your own recent days. Predictions say what usually happens, not what will.
  */
-import { impulse, reserve, strainFromLoad } from './analyze'
 import { addDays, clamp, dayStartOf, HOUR, median, MIN, nums } from './stats'
+import { effort, loadFor, sleepForStrain, strainFromLoad } from './strain'
 import type { Day, Goals } from './types'
 
 /* ---------- Tonight ---------- */
 
-const loadFor = (strain: number) => -118 * Math.log(1 - clamp(strain, 0, 99) / 100)
 const freeDay = (t: number) => { const d = new Date(t).getDay(); return d === 0 || d === 6 }
 
 export interface NightPlan {
@@ -27,7 +26,7 @@ export function planNight(days: Day[], goals: Goals, now: number, wakeMin: numbe
   const d = days[days.length - 1]; if (!d) return null
   // After midnight and before you slept, tonight is still ahead
   const early = new Date(now).getHours() < 5 && (!d.sleep || d.sleep.end > now), morning = early ? dayStartOf(now) : addDays(now, 1), before = early ? days[days.length - 2] ?? d : d
-  const strain = before.load != null ? strainFromLoad(before.load) : 50, debt = Math.min(30, before.sleepDebtMin * 0.12), extra = clamp((strain - 55) * 0.5, 0, 18)
+  const debt = Math.min(30, before.sleepDebtMin * 0.12), extra = before.load != null ? sleepForStrain(strainFromLoad(before.load)) : 0
   const recent = days.slice(-21), awake = Math.round(median(nums(recent.map(q => (q.sleep ? q.sleep.inBedMin - q.sleep.asleepMin : null)))) ?? 25)
   const needMin = goals.sleepMin + Math.round(debt) + Math.round(extra), uw = usualWake(days, freeDay(morning)), wake = morning + (wakeMin ?? uw) * MIN
   const ub = nums(days.slice(-42).filter(q => freeDay(q.dayStart) === freeDay(morning)).map(q => (q.sleep ? (q.sleep.start - q.dayStart) / MIN : null)))
@@ -55,8 +54,9 @@ export function trainingOptions(days: Day[], maxHr: number, now: number): Option
   const q = (v: number[], p: number) => { const s = [...v].sort((a, b) => a - b); return s[Math.round((s.length - 1) * p)] }
   const own = [...by.entries()].filter(([, l]) => l.length >= 3).sort((a, b) => b[1].length - a[1].length).slice(0, 5).map(([name, l]): Option => { const r = l.map(x => x.rate), h = nums(l.map(x => x.hr)); return { id: name, name, from: 'you', perMin: median(r)!, easy: q(r, 0.15), hard: q(r, 0.85), usualMin: Math.round(median(l.map(x => x.min))! / 5) * 5, bpm: h.length >= 3 ? [Math.round(q(h, 0.2)), Math.round(q(h, 0.8))] : null, n: l.length } })
   if (own.length) return own
-  const rest = median(nums(days.slice(-14).map(d => d.rhr))) ?? 60, at = (x: number) => Math.round(rest + x * (maxHr - rest))
-  return ([['Easy', 0.42, 0.55], ['Steady', 0.55, 0.7], ['Hard', 0.72, 0.86]] as const).map(([name, a, b]) => ({ id: name, name, from: 'zones', perMin: impulse((a + b) / 2), easy: impulse(a), hard: impulse(b), usualMin: 40, bpm: [at(a), at(b)] as [number, number], n: 0 }))
+  // Zones two, three and four
+  const rest = median(nums(days.slice(-14).map(d => d.rhr))) ?? 60, at = (p: number) => Math.round(p * maxHr)
+  return ([['Easy', 0.6, 0.7], ['Steady', 0.7, 0.8], ['Hard', 0.8, 0.9]] as const).map(([name, a, b]) => ({ id: name, name, from: 'zones', perMin: effort(at((a + b) / 2), rest, maxHr), easy: effort(at(a), rest, maxHr), hard: effort(at(b), rest, maxHr), usualMin: 40, bpm: [at(a), at(b)] as [number, number], n: 0 }))
 }
 export interface Session { strain: number; fit: 'below' | 'within' | 'above' | null; reach: [number, number] | null }
 /** Where a session of this length would take today's strain, and how many minutes stay inside the range that fits */
@@ -66,6 +66,8 @@ export function plannedStrain(d: Day, perMin: number, min: number): Session {
   const a = (loadFor(t[0]) - (d.load ?? 0)) / perMin, b = (loadFor(t[1]) - (d.load ?? 0)) / perMin
   return { strain, fit: strain < t[0] ? 'below' : strain > t[1] ? 'above' : 'within', reach: b < 5 ? null : [Math.max(0, Math.ceil(a / 5) * 5), Math.floor(b / 5) * 5] }
 }
+/** From this load a minute on, a session is hard enough to keep you awake */
+export const TAXING = 1.3
 /** Hard training close to bedtime tends to push sleep back, so the plan leaves three hours. */
 export const lastStart = (plan: NightPlan, min: number) => plan.bed - 3 * HOUR - min * MIN
 
@@ -80,4 +82,3 @@ export function nextStep(d: Day | undefined, plan: NightPlan | null, opts: Optio
   if (s && s.fit === 'below' && s.reach && now < lastStart(plan, s.reach[0] || 20)) return { kind: 'train', option: o, minutes: [Math.max(10, s.reach[0]), Math.max(15, s.reach[1])] }
   return { kind: 'sleep', option: null, minutes: null }
 }
-export { reserve }

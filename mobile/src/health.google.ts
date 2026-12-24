@@ -7,7 +7,7 @@
  * The first import starts with what you want to see: a year of nightly values in one request, then the
  * last three days, then the rest backwards.
  */
-import { addDays, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, mean, nums, RECORD_TYPES, summarizeDay, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus, type Track } from '@core'
+import { addDays, CALC, dateKey, dayStartOf, emptyDay, HOUR, makeTrack, mean, nums, RECORD_TYPES, summarizeDay, usualStill, writeExport, type DayFacts, type DayRecords, type JournalDay, type RecordType, type SourceStatus, type Track } from '@core'
 import * as db from './db'
 import { addDaily, assembleGoogleDay, emptyGoogle, NAME, parseTcx, SCOPE_OF, SCOPES, type DailyMap, type GoogleRange, type Point } from './google'
 import { cancel, Cancelled, NotAllowed, points, Refused, session, SignInExpired, tcx, windows } from './googleclient'
@@ -64,19 +64,50 @@ async function routes(todo: Point[], have: Record<string, Track | null>) {
 /* ---------- Sync ---------- */
 
 const maxHr = async () => Number((await db.getKv('maxHr')) ?? MAX_HR)
+/** Calculates days from their readings and stores them, oldest first, because each is measured against the ones before it */
+async function calculate(recs: DayRecords[], map: DailyMap, have: Record<string, Track | null>, now: number) {
+  if (!recs.length) return
+  const top = await maxHr(), around = await db.factsBetween(addDays(recs[0].dayStart, -45), addDays(recs[recs.length - 1].dayStart, 45)), out: DayFacts[] = []
+  const still = new Map(around.flatMap((f): [number, number][] => (f.v === CALC && f.stress?.still ? [[f.dayStart, f.stress.still]] : [])))
+  for (const rec of recs) {
+    const before = Array.from({ length: 21 }, (_, i) => map[dateKey(addDays(rec.dayStart, -i - 1))])
+    const f = summarizeDay(rec, { rhr: mean(nums(before.map(x => x?.rhr))), hrv: mean(nums(before.map(x => x?.hrv))), still: usualStill(rec.dayStart, still), maxHr: top }, now, have)
+    if (f.stress?.still) still.set(f.dayStart, f.stress.still)
+    // Leaves the app a moment to answer touches in between
+    if (out.push(f) % 4 === 0) await new Promise(r => setTimeout(r))
+  }
+  await db.saveFacts(...out)
+}
+/** The last 30 days again, from the readings on this phone and without the internet. Tells where they begin. */
+async function again(): Promise<number | null> {
+  const recs = (await Promise.all((await db.rawDates()).map(db.loadRaw))).filter(r => r !== null)
+  await calculate(recs, JSON.parse((await db.getKv('daily')) ?? '{}'), await db.tracksOf(recs.flatMap(r => r.workouts.map(w => w.id))), Date.now())
+  return recs[0]?.dayStart ?? null
+}
+let preparing: Promise<void> | null = null
+/**
+ * After an update that changed the formulas, or a new maximum heart rate: what is on this phone is calculated
+ * again at once. Older days are read from Google again by the next sync, newest first.
+ */
+export function prepare(): Promise<void> {
+  return (preparing ??= (async () => {
+    if ((await db.getKv('calc')) === String(CALC)) return
+    const first = await again(), from = await db.getKv('from')
+    if (from && first) await db.setKv('from', String(Math.max(Number(from), first))); else await db.setKv('from', null)
+    await db.setKv('calc', String(CALC)); if (first) emit('changed')
+  })().finally(() => { preparing = null }))
+}
 /** Reads some days and stores them. They are on screen before their routes are fetched, which takes longer. */
 async function compute(scopes: string[], nights: DailyMap | Promise<DailyMap>, a: number, b: number) {
-  const now = Date.now(), [map, r, top] = await Promise.all([nights, read(scopes, a - 16 * HOUR, Math.min(b, Math.floor(now / 60_000) * 60_000)), maxHr()]); if (!answered && refused) throw new Error(refused)
+  const now = Date.now(), [map, r] = await Promise.all([nights, read(scopes, a - 16 * HOUR, Math.min(b, Math.floor(now / 60_000) * 60_000))]); if (!answered && refused) throw new Error(refused)
   const seen = JSON.parse((await db.getKv('seen')) ?? '{}') as Seen, recent = addDays(now, -KEEP), out = r.exercise.filter(p => gps(p) && Date.parse(p.exercise!.interval!.startTime!) >= a && Date.parse(p.exercise!.interval!.startTime!) < b), have = await db.tracksOf(out.map(p => p.dataPointName!)), todo = scopes.includes(SCOPES.location) ? out.filter(p => !(p.dataPointName! in have)) : []
   const save = async (only?: Set<string>) => {
-    const facts: DayFacts[] = []
+    const recs: DayRecords[] = []
     for (let d = a; d < b && d <= now; d = addDays(d, 1)) {
       const rec = assembleGoogleDay(d, addDays(d, 1), dateKey(d), r, map); if (only && !rec.workouts.some(w => only.has(w.id))) continue
-      const before = Array.from({ length: 21 }, (_, i) => map[dateKey(addDays(d, -i - 1))])
-      facts.push(summarizeDay(rec, { rhr: mean(nums(before.map(x => x?.rhr))), hrv: mean(nums(before.map(x => x?.hrv))), maxHr: top }, now, have))
-      if (!only) { if (d >= recent) await db.saveRaw(rec.date, rec); note(seen, rec) }
+      recs.push(rec); if (!only) { if (d >= recent) await db.saveRaw(rec.date, rec); note(seen, rec) }
     }
-    await db.saveFacts(...facts)
+    await calculate(recs, map, have, now)
   }
   await save(); await db.setKv('seen', JSON.stringify(seen))
   if (todo.length) { emit('changed'); await routes(todo, have); await save(new Set(todo.map(p => p.dataPointName!))) }
@@ -93,7 +124,7 @@ function note(seen: Seen, r: DayRecords) {
   put('Steps', end(r.steps)?.end); put('Distance', end(r.distanceKm)?.end); put('ActiveCaloriesBurned', end(r.activeKcal)?.end); put('TotalCaloriesBurned', end(r.totalKcal)?.end); put('ExerciseSession', end(r.workouts)?.end); put('SkinTemperature', end(r.skinTempDelta)?.t); put('BodyTemperature', end(r.bodyTemp)?.t); put('Weight', end(r.weight)?.t)
 }
 async function run() {
-  if (await db.getKv('paused')) return
+  await prepare(); if (await db.getKv('paused')) return
   const s = await session(); if (!s) return
   if (!s.refresh) throw new SignInExpired()
   state = 'syncing'; lastError = null; answered = 0; refused = ''; emit('status')
@@ -115,6 +146,8 @@ async function run() {
       await compute(s.scopes, map, a, b); await db.setKv('from', String(a)); b = a; progress = { done: done(b), total: YEAR }; emit('changed')
     }
     if (!from) { await db.setKv('day', String(today)); await db.setKv('week', String(today)) }
+    // The newest days came first, before Kontur knew what is usual for you
+    await again()
   }
   await db.pruneRaw(dateKey(addDays(today, -KEEP))); await db.setKv('lastSync', String(Date.now()))
 }
@@ -144,7 +177,7 @@ export async function records(date: string): Promise<DayRecords> {
   return s?.refresh ? assembleGoogleDay(a, b, date, await read(s.scopes, a - 16 * HOUR, Math.min(b, Math.floor(Date.now() / 60_000) * 60_000)), JSON.parse((await db.getKv('daily')) ?? '{}')) : emptyDay(a)
 }
 export async function track(_: string, id: string) { return (await db.tracksOf([id]))[id] ?? null }
-export async function setMaxHr(v: number) { await db.setKv('maxHr', String(Math.round(v))); await halt(); await db.setKv('from', null); void sync() }
+export async function setMaxHr(v: number) { await db.setKv('maxHr', String(Math.round(v))); await halt(); await db.setKv('calc', null); void sync() }
 export async function resume() { await db.setKv('paused', null) }
 export async function wipe() { await halt(); await db.wipe(); await db.setKv('backend', 'google'); await db.setKv('paused', '1'); state = 'idle'; lastError = null; emit('changed') }
 export async function exportAll(journal: JournalDay[]) {

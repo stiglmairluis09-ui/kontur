@@ -26,7 +26,7 @@ vi.mock('react-native-health-connect', () => ({
 }))
 vi.mock('../mobile/src/db', () => import('./stubs/memdb'))
 import * as health from '../mobile/src/health.android'
-import { addDays, dateKey, dayStartOf, parseExport } from '../core/index'
+import { addDays, CALC, dateKey, dayStartOf, parseExport } from '../core/index'
 import { line, mem, wipe } from './stubs/memdb'
 
 const today = dayStartOf(Date.now()), step = (id: string, daysAgo: number, count: number) => { const s = addDays(today, -daysAgo); return { startTime: new Date(s).toISOString(), endTime: new Date(s + 60_000).toISOString(), count, metadata: { id, dataOrigin: 'watch' } } }
@@ -56,6 +56,11 @@ describe('sync', () => {
   it('stays empty after deleting everything until asked again', async () => {
     hc.records.set('Steps', [step('a', 1, 500)]); hc.granted.add('Steps'); await health.sync(); await health.wipe(); await health.sync(); expect(mem.rec.size).toBe(0)
     await health.resume(); await health.sync(); expect(steps(1)).toBe(500)
+  })
+  it('calculates the last days at once and the rest with the next sync after an update that changed the formulas', async () => {
+    const pulse = (ago: number) => { const t = addDays(today, -ago) + 36_000_000; return { startTime: new Date(t).toISOString(), endTime: new Date(t + 3_600_000).toISOString(), samples: Array.from({ length: 60 }, (_, i) => ({ time: new Date(t + i * 60_000).toISOString(), beatsPerMinute: 125 })), metadata: { id: `h${ago}`, dataOrigin: 'watch' } } }, rest = (ago: number) => ({ time: new Date(addDays(today, -ago) + 1000).toISOString(), beatsPerMinute: 55, metadata: { id: `r${ago}`, dataOrigin: 'watch' } })
+    const day = (ago: number) => mem.facts.get(dateKey(addDays(today, -ago))), days = [1, 2, 3, 5, 8, 11, 14, 17, 20, 23]; hc.records.set('HeartRate', days.map(pulse)); hc.records.set('RestingHeartRate', days.map(rest)); hc.granted.add('HeartRate').add('RestingHeartRate'); await health.sync(); const load = day(1).load; expect(load).toBeGreaterThan(60)
+    for (const f of mem.facts.values()) { delete f.v; f.load = 9 } mem.kv.delete('calc'); hc.reads = []; await health.prepare(); expect(day(1)).toMatchObject({ v: CALC, load }); expect(day(23).load).toBe(9); await health.sync(); expect(day(23)).toMatchObject({ v: CALC, load }); expect(hc.reads).toEqual([])
   })
   it('shares one run between parallel calls', async () => { hc.records.set('Steps', [step('a', 1, 500)]); hc.granted.add('Steps'); await Promise.all([health.sync(), health.sync()]); expect(hc.reads.length).toBe(3) })
 })

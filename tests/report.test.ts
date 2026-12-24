@@ -63,8 +63,8 @@ describe('bridge', () => {
     const sent: any[] = [], g = globalThis as any, status = (sync: string) => ({ kind: 'google-health', sync }), first = facts(3), day = { date: first[2].date }, answers: Record<string, any> = { boot: { status: status('syncing'), facts: first, journal: [{ date: '2026-10-30', tags: [], feel: 3 }], prefs: '{"name":"Mika"}', last: day }, facts: facts(4), records: { date: 'net' } }
     g.ReactNativeWebView = { postMessage: (s: string) => { const m = JSON.parse(s); sent.push(m); queueMicrotask(() => g.KonturReceive({ id: m.id, ok: true, data: answers[m.type] ?? null })) } }
     const s = new NativeSource(), told = vi.fn(); await s.init(); s.subscribe(told)
-    expect(sent.map(m => m.type)).toEqual(['boot']); expect(s.facts()).toBe(first); expect(s.prefs).toBe('{"name":"Mika"}'); expect((await s.journal()).length).toBe(1); expect(await s.records(day.date)).toBe(day); expect(sent.length).toBe(1)
-    g.KonturReceive({ event: 'status', data: status('syncing') }); expect(told).toHaveBeenCalledTimes(1); expect(s.facts()).toBe(first)
+    expect(sent.map(m => m.type)).toEqual(['boot']); const kept = s.facts(); expect(kept).toEqual(first); expect(s.prefs).toBe('{"name":"Mika"}'); expect((await s.journal()).length).toBe(1); expect(await s.records(day.date)).toBe(day); expect(sent.length).toBe(1)
+    g.KonturReceive({ event: 'status', data: status('syncing') }); expect(told).toHaveBeenCalledTimes(1); expect(s.facts()).toBe(kept)
     // Three changes in a row lead to two fetches, not three
     for (let i = 0; i < 3; i++) g.KonturReceive({ event: 'changed', data: status('syncing') }); await new Promise(r => setTimeout(r, 5)); expect(sent.filter(m => m.type === 'facts').length).toBe(2); expect(s.facts().length).toBe(4)
     expect(await s.records(day.date)).toEqual({ date: 'net' }); delete g.ReactNativeWebView; delete g.KonturReceive
