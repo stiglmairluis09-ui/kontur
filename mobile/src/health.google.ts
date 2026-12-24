@@ -23,7 +23,7 @@ type Seen = Partial<Record<RecordType, number>>
 export async function status(): Promise<SourceStatus> {
   const s = await session(), at = await db.getKv('lastSync'), seen = JSON.parse((await db.getKv('seen')) ?? '{}') as Seen
   return {
-    kind: 'google-health', available: 'yes', sync: state, lastSync: at ? Number(at) : null, error: lastError, history: true, background: true, hrv: 'rmssd', progress,
+    kind: 'google-health', available: 'yes', sync: state, lastSync: at ? Number(at) : null, error: lastError, history: true, background: false, hrv: 'rmssd', progress,
     types: RECORD_TYPES.map(type => { const scope = SCOPE_OF[type], granted = !!s && !!scope && s.scopes.includes(scope); return { type, granted, lastAt: granted ? seen[type] ?? null : null, source: granted && seen[type] ? NAME : null } }),
   }
 }

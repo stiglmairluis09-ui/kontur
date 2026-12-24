@@ -74,7 +74,6 @@
           "faceIDPermission": false
         }
       ],
-      "expo-background-task",
       "expo-asset",
       "expo-sharing",
       [

@@ -118,7 +118,7 @@ Am Ende steht ein Link zur APK. **Mit Android Studio und USB-Kabel:** `npm run a
 | GPS-Strecke | ja, mit eigener Freigabe | ja, als TCX-Datei pro Einheit | Health Connect fragt beim Öffnen der Einheit, einmal oder für alle |
 | Erteilte Freigaben | für Apps nicht sichtbar, Kontur zeigt nur, ob Daten ankommen | vier Gruppen, sichtbar | sichtbar |
 | Gespeichert | berechnete Tage und Strecken, Messwerte bleiben in Apple Health | berechnete Tage, Strecken, Messwerte der letzten 30 Tage | Messwerte, Strecken und berechnete Tage |
-| Sync im Hintergrund | ja | wenn iOS es zulässt, meist beim Laden | ja |
+| Sync im Hintergrund | ja | nein, beim Öffnen und alle 5 Minuten | ja |
 
 Auf dem iPhone ist immer eine Quelle aktiv. Beim Wechsel beginnt der Verlauf neu, weil sich die HRV-Werte nicht mischen lassen. Das Tagebuch bleibt.
 
@@ -157,7 +157,7 @@ Verglichen wird der Morgen nach einem Tag mit und ohne die Notiz, jeweils als Ab
 
 Geprüft: Typen, 139 Tests, der Bau der IPA auf GitHub, die gebündelten Apps für iOS und Android und die erzeugten nativen Projekte samt Berechtigungen. Die Sync-Abläufe liefen gegen nachgebaute Dienste für Apple Health, Google Health und Health Connect.
 
-**Nicht mit echten Diensten und Geräten geprüft:** das Verhalten auf einem echten iPhone oder Android-Handy, die Anmeldung und der Abruf bei der echten Google Health API, die Aktualisierung im Hintergrund, echte GPS-Strecken, echte Kacheln von OpenFreeMap und die Oberfläche in Safaris Browser-Engine.
+**Nicht mit echten Diensten und Geräten geprüft:** das Verhalten auf einem echten iPhone oder Android-Handy, die Anmeldung und der Abruf bei der echten Google Health API, echte GPS-Strecken, echte Kacheln von OpenFreeMap und die Oberfläche in Safaris Browser-Engine.
 
 Vor einer Veröffentlichung fehlen: eine Datenschutzerklärung (beide Stores verlangen sie für Gesundheitsdaten), die Angaben zu Gesundheitsdaten in App Store Connect und der Play Console, bei Apple zusätzlich die Angabe zur Verschlüsselung der lokalen Datenbank, und eigene App-Kennungen in `mobile/app.json`.
 

@@ -41,5 +41,4 @@ export const track = async (date: string, id: string, _ask: boolean) => (await n
 export const setMaxHr = async (v: number) => (await now()).setMaxHr(v)
 export const exportAll = async (journal: JournalDay[]) => (await now()).exportAll(journal)
 export const wipe = async () => (await now()).wipe()
-/** Apple Health wakes the app by itself. True when the source has to be asked instead. */
-export const background = async () => { if ((await now()) === google) return true; await apple.background(); return false }
+export const background = async () => { if ((await now()) === apple) await apple.background() }

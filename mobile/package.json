@@ -43,6 +43,12 @@
   },
   "expo": {
     "autolinking": {
+      "ios": {
+        "exclude": [
+          "expo-background-task",
+          "expo-task-manager"
+        ]
+      },
       "android": {
         "exclude": [
           "expo-web-browser"
